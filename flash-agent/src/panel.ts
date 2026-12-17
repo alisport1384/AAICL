@@ -1,5 +1,7 @@
 // پنل تست — HTML ساده بدون وابستگی خارجی
 // داخل Worker سرو می‌شه: GET /panel
+// امکانات: چت با تاریخچه، کپی/ویرایش/بازارسال پیام، دو سطح برخورد (نرمال/مخالف)،
+//          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری
 export const PANEL_HTML = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -54,19 +56,45 @@ export const PANEL_HTML = `<!DOCTYPE html>
     white-space: pre-wrap; word-break: break-word; min-height: 50px;
   }
   .hint { font-size: 12px; color: #64748b; margin-top: 8px; }
-  /* chat */
-  #msgs { display: flex; flex-direction: column; gap: 12px; min-height: 200px; max-height: 420px; overflow-y: auto; padding: 4px; }
-  .msg { max-width: 82%; padding: 11px 15px; border-radius: 14px; font-size: 14px; line-height: 1.9; white-space: pre-wrap; word-break: break-word; }
-  .user { background: #f97316; color: #fff; align-self: flex-start; border-bottom-right-radius: 4px; }
-  .bot { background: #334155; color: #e2e8f0; align-self: flex-end; border-bottom-left-radius: 4px; }
+  /* ---- چت ---- */
+  #msgs { display: flex; flex-direction: column; gap: 14px; min-height: 200px; max-height: 460px; overflow-y: auto; padding: 4px; }
+  .msg-wrap { display: flex; flex-direction: column; max-width: 84%; }
+  .msg-wrap.user { align-self: flex-start; align-items: flex-start; }
+  .msg-wrap.bot { align-self: flex-end; align-items: flex-end; }
+  .msg {
+    padding: 11px 15px; border-radius: 14px; font-size: 14px; line-height: 1.9;
+    white-space: pre-wrap; word-break: break-word; max-width: 100%;
+  }
+  .user .msg { background: #f97316; color: #fff; border-bottom-right-radius: 4px; }
+  .bot .msg { background: #334155; color: #e2e8f0; border-bottom-left-radius: 4px; }
   .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .tool-pill { background: #0ea5e9; color: #fff; font-size: 11px; padding: 2px 9px; border-radius: 999px; }
+  .mode-badge { display: inline-block; background: #dc2626; color: #fff; font-size: 10px; padding: 1px 8px; border-radius: 999px; margin-bottom: 5px; }
+  .actions { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; margin-top: 3px; }
+  .msg-wrap:hover .actions { opacity: 1; }
+  .actbtn {
+    background: none; border: none; color: #94a3b8; font-size: 11px; cursor: pointer;
+    font-family: inherit; padding: 2px 8px; border-radius: 6px;
+  }
+  .actbtn:hover { background: #334155; color: #e2e8f0; }
   .chatrow { display: flex; gap: 8px; margin-top: 14px; }
   .chatrow input { flex: 1; }
   .chatrow button { margin-top: 0; }
-  .chathdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: #94a3b8; }
+  .chathdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: #94a3b8; flex-wrap: wrap; }
+  .modes { display: flex; gap: 6px; }
+  .mode-btn {
+    background: #334155; color: #cbd5e1; border: 1px solid #475569; font-size: 12px;
+    padding: 5px 14px; border-radius: 999px; cursor: pointer; font-family: inherit; transition: all .15s;
+  }
+  .mode-btn.active.normal { background: #0ea5e9; border-color: #0ea5e9; color: #fff; font-weight: bold; }
+  .mode-btn.active.skeptic { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: bold; }
   .linkbtn { background: none; border: none; color: #f87171; cursor: pointer; font-size: 12px; font-family: inherit; }
   .linkbtn:hover { text-decoration: underline; }
+  .edit-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    background: #0f172a; border: 1px dashed #f97316; border-radius: 10px;
+    padding: 7px 12px; margin-top: 10px; font-size: 12px; color: #fdba74;
+  }
   .empty { text-align: center; color: #64748b; font-size: 13px; padding: 30px 0; }
   .hit { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; }
   .hit b { color: #38bdf8; }
@@ -80,7 +108,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
 <div class="wrap">
   <header>
     <h1><span class="badge-live">LIVE</span> پنل تست ایجنت Flash</h1>
-    <p>GLM-4.7-Flash + RAG + جستجوی وب + ترجمه — روی Cloudflare Workers</p>
+    <p>GLM-4.7-Flash + RAG + جستجوی دو لایه‌ای + ترجمه — روی Cloudflare Workers</p>
   </header>
 
   <nav>
@@ -93,15 +121,28 @@ export const PANEL_HTML = `<!DOCTYPE html>
   <!-- چت -->
   <section class="card active" id="tab-chat">
     <div class="chathdr">
+      <div class="modes">
+        <button class="mode-btn normal active" id="mode-normal" onclick="setMode('normal')">نرمال</button>
+        <button class="mode-btn skeptic" id="mode-skeptic" onclick="setMode('skeptic')">🔍 مخالف</button>
+      </div>
       <span id="hist-info">تاریخچه: جدید</span>
       <button class="linkbtn" onclick="clearHistory()">🗑 پاک کردن تاریخچه</button>
     </div>
     <div id="msgs"><div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div></div>
+    <div class="edit-bar" id="edit-bar">
+      <span>✏️ در حال ویرایش یک پیام هستی — متن رو تغییر بده و «ارسال» بزن (پیام‌های بعدی حذف می‌شن)</span>
+      <button class="linkbtn" onclick="cancelEdit()">انصراف</button>
+    </div>
     <div class="chatrow">
       <input id="chat-in" type="text" placeholder="مثلاً: قوانین مرجوعی چیه؟" onkeydown="if(event.key==='Enter')sendChat()">
       <button class="btn" id="chat-btn" onclick="sendChat()">ارسال</button>
     </div>
-    <div class="hint">تاریخچه مکالمه در مرورگر ذخیره می‌شه و بعد از باز کردن دوباره پنل هم باقی می‌مونه. ایجنت خودش تصمیم می‌گیره از RAG، جستجوی وب یا ترجمه استفاده کنه (حداکثر ۵ دور ابزار).</div>
+    <div class="hint">
+      <b>سطوح برخورد:</b>
+      <span style="color:#38bdf8">نرمال</span> = مثل قبل ·
+      <span style="color:#f87171">🔍 مخالف</span> = هیچ ادعایی (حتی از طرف تو) بدون شواهد رسمی پذیرفته نمی‌شه و با «علت رد» جواب می‌ده.
+      روی هر پیام ماوس ببر تا دکمه‌های کپی/ویرایش/بازارسال ظاهر بشه.
+    </div>
   </section>
 
   <!-- اسناد -->
@@ -190,6 +231,17 @@ async function post(path, body, btn, busyTxt) {
   }
 }
 
+// ---------- سطح برخورد (نرمال / مخالف) ----------
+var mode = "normal";
+try { mode = localStorage.getItem("flash_mode") === "skeptic" ? "skeptic" : "normal"; } catch (e) {}
+
+function setMode(m) {
+  mode = m === "skeptic" ? "skeptic" : "normal";
+  try { localStorage.setItem("flash_mode", mode); } catch (e) {}
+  $("mode-normal").classList.toggle("active", mode === "normal");
+  $("mode-skeptic").classList.toggle("active", mode === "skeptic");
+}
+
 // ---------- تاریخچه مکالمه (ذخیره در مرورگر) ----------
 // NOTE: اسم متغیر history نیست چون با window.history مرورگر تداخل می‌کنه!
 var chatLog = [];
@@ -204,81 +256,185 @@ function saveHistory() {
 }
 function updateHistInfo() {
   var el = $("hist-info");
-  if (el) el.textContent = chatLog.length ? ("تاریخچه: " + chatLog.length + " پیام ذخیره شده") : "تاریخچه: جدید";
+  if (el) el.textContent = chatLog.length ? ("تاریخچه: " + chatLog.length + " پیام") : "تاریخچه: جدید";
 }
 function clearHistory() {
   chatLog = [];
+  editIndex = null;
+  $("edit-bar").style.display = "none";
   try { localStorage.removeItem("flash_history"); } catch (e) {}
-  $("msgs").innerHTML = '<div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div>';
-  updateHistInfo();
+  renderMsgs();
 }
-function loadHistory() {
-  updateHistInfo();
-  if (!chatLog.length) return;
+
+// ---------- رندر پیام‌ها ----------
+function renderMsgs() {
   var box = $("msgs");
   box.innerHTML = "";
-  chatLog.forEach(function (m) {
+  if (!chatLog.length) {
+    box.innerHTML = '<div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div>';
+    updateHistInfo();
+    return;
+  }
+  chatLog.forEach(function (m, i) {
     if (m && (m.role === "user" || m.role === "assistant") && m.content) {
-      addMsg(m.role === "user" ? "user" : "bot", String(m.content));
+      appendEntry(m, i);
     }
   });
   box.scrollTop = box.scrollHeight;
+  updateHistInfo();
 }
 
-// ---------- چت ----------
-function addMsg(cls, text, tools) {
+function appendEntry(m, i) {
   var box = $("msgs");
   var empty = box.querySelector(".empty");
   if (empty) empty.remove();
-  var m = document.createElement("div");
-  m.className = "msg " + cls;
-  m.textContent = text;
-  if (tools && tools.length) {
+
+  var wrap = document.createElement("div");
+  wrap.className = "msg-wrap " + (m.role === "user" ? "user" : "bot");
+
+  if (m.role === "assistant" && m.mode === "skeptic") {
+    var mb = document.createElement("span");
+    mb.className = "mode-badge";
+    mb.textContent = "🔍 بررسی ادعا";
+    wrap.appendChild(mb);
+  }
+
+  var bubble = document.createElement("div");
+  bubble.className = "msg";
+  bubble.textContent = String(m.content);
+
+  if (m.role === "assistant" && m.tools && m.tools.length) {
     var tw = document.createElement("div");
     tw.className = "tools";
-    tools.forEach(function (t) {
+    m.tools.forEach(function (t) {
       var p = document.createElement("span");
       p.className = "tool-pill";
       p.textContent = "🔧 " + t;
       tw.appendChild(p);
     });
-    m.appendChild(tw);
+    bubble.appendChild(tw);
   }
-  box.appendChild(m);
+  wrap.appendChild(bubble);
+
+  // دکمه‌های اکشن
+  var acts = document.createElement("div");
+  acts.className = "actions";
+
+  var cBtn = document.createElement("button");
+  cBtn.className = "actbtn";
+  cBtn.textContent = "کپی";
+  cBtn.onclick = function () { copyText(String(m.content), cBtn); };
+  acts.appendChild(cBtn);
+
+  if (m.role === "user") {
+    var eBtn = document.createElement("button");
+    eBtn.className = "actbtn";
+    eBtn.textContent = "✏️ ویرایش";
+    eBtn.onclick = function () { editMsg(i); };
+    acts.appendChild(eBtn);
+  } else {
+    var rBtn = document.createElement("button");
+    rBtn.className = "actbtn";
+    rBtn.textContent = "↻ بازارسال";
+    rBtn.onclick = function () { regenMsg(i); };
+    acts.appendChild(rBtn);
+  }
+  wrap.appendChild(acts);
+
+  box.appendChild(wrap);
   box.scrollTop = box.scrollHeight;
-  return m;
+  return wrap;
 }
 
+function copyText(text, btn) {
+  function done() {
+    if (btn) {
+      var old = btn.textContent;
+      btn.textContent = "✓";
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    }
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+  } else { fallbackCopy(text); done(); }
+}
+function fallbackCopy(text) {
+  var ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); } catch (e) {}
+  document.body.removeChild(ta);
+}
+
+// ---------- ویرایش پیام کاربر ----------
+var editIndex = null;
+
+function editMsg(i) {
+  if (!chatLog[i] || chatLog[i].role !== "user") return;
+  editIndex = i;
+  $("chat-in").value = String(chatLog[i].content);
+  $("edit-bar").style.display = "flex";
+  $("chat-in").focus();
+}
+function cancelEdit() {
+  editIndex = null;
+  $("chat-in").value = "";
+  $("edit-bar").style.display = "none";
+}
+
+// ---------- بازارسال (تولید دوباره جواب) ----------
+async function regenMsg(i) {
+  if ($("chat-btn").disabled) return;
+  var lastUser = i - 1;
+  while (lastUser >= 0 && chatLog[lastUser].role !== "user") lastUser--;
+  if (lastUser < 0) return;
+  var q = String(chatLog[lastUser].content);
+  chatLog = chatLog.slice(0, lastUser);
+  renderMsgs();
+  await sendText(q);
+}
+
+// ---------- ارسال پیام ----------
 async function sendChat() {
   var input = $("chat-in");
   var text = input.value.trim();
   if (!text) return;
-  input.value = "";
-  addMsg("user", text);
-  var pending = addMsg("bot", "در حال فکر کردن...");
+  if (editIndex !== null) {
+    chatLog = chatLog.slice(0, editIndex);
+    editIndex = null;
+    $("edit-bar").style.display = "none";
+    input.value = "";
+  }
+  await sendText(text);
+}
+
+async function sendText(text) {
   var btn = $("chat-btn");
+  var input = $("chat-in");
   btn.disabled = true;
+
+  chatLog.push({ role: "user", content: text });
+  renderMsgs();
+
+  // پیام موقت در حال فکر کردن
+  var pendingWrap = appendEntry({ role: "assistant", content: "در حال فکر کردن..." }, -1);
+  var pendingBubble = pendingWrap.querySelector(".msg");
+
   try {
-    var j = await post("/chat", { message: text, history: chatLog.slice(-16) }, btn, "ارسال...");
+    var hist = chatLog.slice(0, chatLog.length - 1).slice(-16);
+    var j = await post("/chat", { message: text, history: hist, mode: mode }, btn, "ارسال...");
     var answer = j.answer || "(جواب خالی)";
-    pending.textContent = answer;
-    if (j.tools && j.tools.length) {
-      var tw = document.createElement("div");
-      tw.className = "tools";
-      j.tools.forEach(function (t) {
-        var p = document.createElement("span");
-        p.className = "tool-pill";
-        p.textContent = "🔧 " + t;
-        tw.appendChild(p);
-      });
-      pending.appendChild(tw);
-    }
-    chatLog.push({ role: "user", content: text });
-    chatLog.push({ role: "assistant", content: answer });
+    chatLog.push({ role: "assistant", content: answer, tools: j.tools || [], mode: j.mode || mode });
     saveHistory();
+    renderMsgs();
   } catch (e) {
-    pending.textContent = "❌ " + e.message;
-    pending.classList.add("err");
+    pendingBubble.textContent = "❌ " + e.message;
+    pendingBubble.classList.add("err");
+    var acts = pendingWrap.querySelector(".actions");
+    if (acts) acts.remove();
   } finally {
     btn.disabled = false;
     input.focus();
@@ -338,8 +494,9 @@ async function debugRag() {
   }
 }
 
-// بارگذاری تاریخچه هنگام باز شدن پنل
-loadHistory();
+// راه‌اندازی اولیه
+setMode(mode);
+renderMsgs();
 </script>
 </body>
 </html>`;
