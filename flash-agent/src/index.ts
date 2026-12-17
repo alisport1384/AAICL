@@ -3,6 +3,8 @@
 // چت + RAG + جستجوی وب + ترجمه + تولز
 // ============================================================
 
+import { PANEL_HTML } from "./panel";
+
 export interface Env {
   AI: Ai;
   VECTORIZE: Vectorize;
@@ -148,7 +150,11 @@ async function runTranslate(env: Env, text: string, targetLang: string) {
 }
 
 // ---------- لوپ اصلی ایجنت ----------
-async function runAgent(env: Env, userMessage: string) {
+async function runAgent(
+  env: Env,
+  userMessage: string
+): Promise<{ answer: string; tools: string[] }> {
+  const toolsUsed: string[] = [];
   const messages: any[] = [
     {
       role: "system",
@@ -175,7 +181,10 @@ async function runAgent(env: Env, userMessage: string) {
 
     // اگه مدل ابزار نخواست، جواب نهایی رو برگردون
     if (!toolCalls.length) {
-      return message?.content ?? res?.response ?? "";
+      return {
+        answer: message?.content ?? res?.response ?? "",
+        tools: toolsUsed,
+      };
     }
 
     // پیام دستیار رو به تاریخچه اضافه کن
@@ -188,6 +197,7 @@ async function runAgent(env: Env, userMessage: string) {
     // هر ابزار رو اجرا کن و نتیجه رو برگردون
     for (const call of toolCalls) {
       const name = call.name ?? call.function?.name;
+      if (name) toolsUsed.push(name);
       const rawArgs = call.arguments ?? call.function?.arguments ?? {};
       const args = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
       let result: any = "";
@@ -214,7 +224,10 @@ async function runAgent(env: Env, userMessage: string) {
     }
   }
 
-  return "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.";
+  return {
+    answer: "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.",
+    tools: toolsUsed,
+  };
 }
 
 // ---------- روت‌های Worker ----------
@@ -268,8 +281,19 @@ export default {
           { status: 400, headers: cors }
         );
 
-      const answer = await runAgent(env, message);
-      return Response.json({ answer }, { headers: cors });
+      const { answer, tools } = await runAgent(env, message);
+      return Response.json({ answer, tools }, { headers: cors });
+    }
+
+    // --- ۴) پنل تست وب ---
+    if (url.pathname === "/panel" && request.method === "GET") {
+      return new Response(PANEL_HTML, {
+        headers: {
+          ...cors,
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-cache",
+        },
+      });
     }
 
     // --- debug: تست RAG بدون ایجنت ---
