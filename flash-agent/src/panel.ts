@@ -191,30 +191,36 @@ async function post(path, body, btn, busyTxt) {
 }
 
 // ---------- تاریخچه مکالمه (ذخیره در مرورگر) ----------
-var history = [];
-try { history = JSON.parse(localStorage.getItem("flash_history") || "[]"); } catch (e) { history = []; }
+// NOTE: اسم متغیر history نیست چون با window.history مرورگر تداخل می‌کنه!
+var chatLog = [];
+try {
+  var parsedLog = JSON.parse(localStorage.getItem("flash_history") || "[]");
+  chatLog = Array.isArray(parsedLog) ? parsedLog : [];
+} catch (e) { chatLog = []; }
 
 function saveHistory() {
-  try { localStorage.setItem("flash_history", JSON.stringify(history.slice(-40))); } catch (e) {}
+  try { localStorage.setItem("flash_history", JSON.stringify(chatLog.slice(-40))); } catch (e) {}
   updateHistInfo();
 }
 function updateHistInfo() {
   var el = $("hist-info");
-  if (el) el.textContent = history.length ? ("تاریخچه: " + history.length + " پیام ذخیره شده") : "تاریخچه: جدید";
+  if (el) el.textContent = chatLog.length ? ("تاریخچه: " + chatLog.length + " پیام ذخیره شده") : "تاریخچه: جدید";
 }
 function clearHistory() {
-  history = [];
+  chatLog = [];
   try { localStorage.removeItem("flash_history"); } catch (e) {}
   $("msgs").innerHTML = '<div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div>';
   updateHistInfo();
 }
 function loadHistory() {
   updateHistInfo();
-  if (!history.length) return;
+  if (!chatLog.length) return;
   var box = $("msgs");
   box.innerHTML = "";
-  history.forEach(function (m) {
-    addMsg(m.role === "user" ? "user" : "bot", m.content);
+  chatLog.forEach(function (m) {
+    if (m && (m.role === "user" || m.role === "assistant") && m.content) {
+      addMsg(m.role === "user" ? "user" : "bot", String(m.content));
+    }
   });
   box.scrollTop = box.scrollHeight;
 }
@@ -253,7 +259,7 @@ async function sendChat() {
   var btn = $("chat-btn");
   btn.disabled = true;
   try {
-    var j = await post("/chat", { message: text, history: history.slice(-16) }, btn, "ارسال...");
+    var j = await post("/chat", { message: text, history: chatLog.slice(-16) }, btn, "ارسال...");
     var answer = j.answer || "(جواب خالی)";
     pending.textContent = answer;
     if (j.tools && j.tools.length) {
@@ -267,8 +273,8 @@ async function sendChat() {
       });
       pending.appendChild(tw);
     }
-    history.push({ role: "user", content: text });
-    history.push({ role: "assistant", content: answer });
+    chatLog.push({ role: "user", content: text });
+    chatLog.push({ role: "assistant", content: answer });
     saveHistory();
   } catch (e) {
     pending.textContent = "❌ " + e.message;
