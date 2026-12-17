@@ -106,6 +106,18 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .hit { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; }
   .hit b { color: #38bdf8; }
   .score { color: #f97316; font-size: 12px; }
+  .conn-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .conn-toolbar h2 { font-size: 18px; color: #f8fafc; }
+  .conn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+  .conn-card { background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 13px; min-height: 112px; }
+  .conn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .conn-name { font-size: 14px; font-weight: bold; color: #e2e8f0; }
+  .conn-status { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 9px; font-size: 11px; white-space: nowrap; }
+  .conn-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .conn-status.connected { color: #4ade80; background: rgba(34,197,94,.12); }
+  .conn-status.not_configured, .conn-status.invalid { color: #f87171; background: rgba(239,68,68,.12); }
+  .conn-status.rate_limited, .conn-status.unavailable { color: #fbbf24; background: rgba(234,179,8,.12); }
+  .conn-message { color: #94a3b8; font-size: 12px; line-height: 1.8; margin-top: 9px; }
   .err { color: #f87171; }
   .ok { color: #4ade80; }
   footer { text-align: center; font-size: 11px; color: #475569; margin-top: 20px; }
@@ -123,6 +135,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
     <button data-tab="docs">📚 اسناد (RAG)</button>
     <button data-tab="translate">🌐 ترجمه</button>
     <button data-tab="rag">🔍 تست جستجوی وکتوری</button>
+    <button data-tab="status">🔌 وضعیت اتصال</button>
   </nav>
 
   <!-- چت -->
@@ -192,6 +205,20 @@ export const PANEL_HTML = `<!DOCTYPE html>
     <div class="hint">امتیاز بالای ۰.۳۵ یعنی مرتبط. این تست مستقیم به مدل embedding وصله.</div>
   </section>
 
+  <!-- وضعیت اتصال، فقط خواندنی و بدون ورودی توکن -->
+  <section class="card" id="tab-status">
+    <div class="conn-toolbar">
+      <div>
+        <h2>وضعیت اتصال سرویس‌ها</h2>
+        <div class="hint">فقط اتصال بررسی می‌شود؛ هیچ توکنی نمایش داده یا تغییر داده نمی‌شود.</div>
+      </div>
+      <button class="btn" id="conn-check-btn" onclick="checkConnections()">بررسی وضعیت</button>
+    </div>
+    <div class="hint" id="conn-updated">هنوز بررسی نشده.</div>
+    <div class="conn-grid" id="conn-list"><div class="empty">برای دیدن وضعیت، دکمه «بررسی وضعیت» را بزنید.</div></div>
+    <div class="hint">اعتبار GitHub API بررسی می‌شود، اما اجرای Workflow آزمایشی انجام نمی‌شود. بررسی Tavily از API وضعیت استفاده می‌کند و کردیت جستجو مصرف نمی‌کند. بررسی مدل‌ها یک فراخوانی کوچک انجام می‌دهد.</div>
+  </section>
+
   <footer>flash-agent · Cloudflare Workers Free · 10,000 Neurons/day</footer>
 </div>
 
@@ -207,6 +234,7 @@ document.querySelectorAll("nav button").forEach(function (b) {
     document.querySelectorAll(".card").forEach(function (x) { x.classList.remove("active"); });
     b.classList.add("active");
     $("tab-" + b.dataset.tab).classList.add("active");
+    if (b.dataset.tab === "status") checkConnections();
   };
 });
 
@@ -518,6 +546,83 @@ async function debugRag() {
     out.innerHTML = html;
   } catch (e) {
     out.innerHTML = '<span class="err">❌ ' + esc(e.message) + '</span>';
+  }
+}
+
+// ---------- وضعیت اتصال سرویس‌ها ----------
+function renderConnectionStatus(payload) {
+  var names = {
+    worker: "Cloudflare Worker",
+    ai_chat: "مدل چت (Workers AI)",
+    ai_embedding: "مدل embedding برای RAG",
+    vectorize: "Vectorize",
+    edgesearch: "EdgeSearch · جستجوی اصلی",
+    tavily: "Tavily · جستجوی پشتیبان",
+    github: "GitHub Actions · اجرای برنامه"
+  };
+  var labels = {
+    connected: "متصل",
+    not_configured: "تنظیم نشده",
+    invalid: "نامعتبر",
+    rate_limited: "محدودیت موقت",
+    unavailable: "در دسترس نیست"
+  };
+  var list = $("conn-list");
+  list.textContent = "";
+  var checks = Array.isArray(payload.checks) ? payload.checks : [];
+  checks.forEach(function (item) {
+    var card = document.createElement("div");
+    card.className = "conn-card";
+
+    var head = document.createElement("div");
+    head.className = "conn-head";
+    var name = document.createElement("div");
+    name.className = "conn-name";
+    name.textContent = names[item.id] || String(item.id || "سرویس");
+
+    var state = Object.prototype.hasOwnProperty.call(labels, item.status) ? item.status : "unavailable";
+    var badge = document.createElement("span");
+    badge.className = "conn-status " + state;
+    badge.textContent = labels[state];
+    head.appendChild(name);
+    head.appendChild(badge);
+
+    var message = document.createElement("div");
+    message.className = "conn-message";
+    message.textContent = String(item.message || "");
+    card.appendChild(head);
+    card.appendChild(message);
+    list.appendChild(card);
+  });
+  if (!checks.length) {
+    list.innerHTML = '<div class="empty">وضعیت سرویس‌ها دریافت نشد.</div>';
+  }
+
+  var checkedAt = new Date(payload.checkedAt);
+  $("conn-updated").textContent = isNaN(checkedAt.getTime())
+    ? "زمان بررسی ثبت نشد."
+    : "آخرین بررسی: " + checkedAt.toLocaleString("fa-IR");
+}
+
+async function checkConnections() {
+  var btn = $("conn-check-btn");
+  if (btn.disabled) return;
+  var oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "در حال بررسی...";
+  $("conn-updated").textContent = "در حال پرس‌وجو از سرویس‌ها...";
+  $("conn-list").innerHTML = '<div class="empty">در حال بررسی اتصال‌ها...</div>';
+  try {
+    var r = await fetch(BASE + "/connection-status", { method: "GET", cache: "no-store" });
+    var j = await r.json();
+    if (!r.ok) throw new Error("خطای " + r.status);
+    renderConnectionStatus(j);
+  } catch (e) {
+    $("conn-list").innerHTML = '<div class="result err">❌ بررسی وضعیت ناموفق بود: ' + esc(e.message || e) + '</div>';
+    $("conn-updated").textContent = "بررسی کامل نشد.";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
   }
 }
 

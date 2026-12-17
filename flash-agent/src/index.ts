@@ -248,7 +248,7 @@ const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
 قاعده ضد اختراع (خیلی مهم): هرگز مشخصات فنی، چگالی، وزن هر واحد، ابعاد، قیمت یا آمار رو از حافظه اختراع یا حدس نکن. یا داخل سوال هست، یا باید از ابزار بیاری. اگه داده‌ای پیدا نشد، صریح بگو «داده موجود نیست». اگه سوال مبهمه، منطقی‌ترین تفسیر رو با ذکر فرض بنویس — نه اینکه فرمول و واحد اختراع کنی.
 
 قواعد run_code: فقط عبارت تک‌خطی ریاضی می‌گیره — بدون حلقه، متغیر و تابع؛ برنامه کامل رو با run_program بفرست. اعداد رو عیناً از سوال کپی کن؛ فرمول دقیقاً مطابق خواسته باشه (جمع کل ≠ خود درصد)؛ جواب رو عیناً از خروجی کد بیاور و تغییرش نده؛ از toLocaleString استفاده نکن و عدد خام بده؛ واحد «میلیون/هزار» اول به واحد پایه تبدیل کن (۲.۵ میلیون = 2500000).
-قواعد run_program: یک بار فراخوانی کن (تکرار ممنوع — سقف زمانی داره). کد کامل و خوداتکا بنویس (فقط print کافیه). اگه timeout گرفتی، کد رو ساده‌تر کن نه اینکه همون رو دوباره بفرستی. جواب نهایی رو از stdout بیاور.
+قواعد run_program: یک بار فراخوانی کن (تکرار ممنوع — سقف زمانی داره). کد کامل و خوداتکا بنویس؛ ورودی interactive نداره پس input() ممنوعه — داده‌ها رو داخل کد ثابت کن. اگه timeout گرفتی، کد رو ساده‌تر کن نه اینکه همون رو دوباره بفرستی. جواب نهایی رو از stdout بیاور.
 بدون تلاش جستجو نگو «اطلاعات ندارم». به زبان کاربر جواب بده و هیچ کاراکتر چینی/ژاپنی/کره‌ای در خروجی نیاور.`;
 
 const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: یک منتقد سخت‌گیر فارسی‌زبان.
@@ -512,6 +512,142 @@ async function execExternalProgram(
   return "timeout: اجرای خارجی بیش از ۱۱۰ ثانیه طول کشید و نتیجه‌ای نرسید. دوباره همون کد رو نفرست؛ ساده‌تر یا کوچک‌ترش کن.";
 }
 
+// ---------- بررسی وضعیت اتصال سرویس‌ها (بدون نمایش یا تغییر سکرت‌ها) ----------
+type ConnectionCheck = {
+  id: string;
+  status: "connected" | "not_configured" | "invalid" | "rate_limited" | "unavailable";
+  message: string;
+};
+
+type ConnectionStatusPayload = {
+  checkedAt: string;
+  checks: ConnectionCheck[];
+};
+
+const CONNECTION_STATUS_CACHE_MS = 60_000;
+let connectionStatusCache: { expiresAt: number; payload: ConnectionStatusPayload } | null = null;
+let connectionStatusInFlight: Promise<ConnectionStatusPayload> | null = null;
+
+async function checkGitHubStatus(env: Env): Promise<ConnectionCheck> {
+  if (!env.GH_TOKEN?.trim()) {
+    return { id: "github", status: "not_configured", message: "سکرت GH_TOKEN تنظیم نشده است." };
+  }
+  try {
+    const res = await fetch("https://api.github.com/user", {
+      headers: {
+        Authorization: `Bearer ${env.GH_TOKEN}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "flash-agent-status",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      return { id: "github", status: "connected", message: "GitHub توکن را پذیرفت؛ اجرای Workflow در این بررسی انجام نمی‌شود." };
+    }
+    if (res.status === 401) {
+      return { id: "github", status: "invalid", message: "GitHub این توکن را نپذیرفت (HTTP 401)." };
+    }
+    if (res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0")) {
+      return { id: "github", status: "rate_limited", message: "محدودیت درخواست GitHub اعمال شده است." };
+    }
+    return { id: "github", status: "unavailable", message: `GitHub پاسخ خطا داد (HTTP ${res.status}).` };
+  } catch {
+    return { id: "github", status: "unavailable", message: "اتصال به GitHub برقرار نشد یا زمان بررسی تمام شد." };
+  }
+}
+
+async function checkTavilyStatus(env: Env): Promise<ConnectionCheck> {
+  if (!env.TAVILY_API_KEY?.trim()) {
+    return { id: "tavily", status: "not_configured", message: "سکرت Tavily تنظیم نشده است؛ جستجوی اصلی EdgeSearch همچنان جداگانه بررسی می‌شود." };
+  }
+  try {
+    // /usage کلید را بررسی می‌کند و جستجو/کردیت مصرف نمی‌کند.
+    const res = await fetch("https://api.tavily.com/usage", {
+      headers: { Authorization: `Bearer ${env.TAVILY_API_KEY}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      return { id: "tavily", status: "connected", message: "کلید Tavily پذیرفته شد؛ این بررسی جستجو یا کردیت مصرف نمی‌کند." };
+    }
+    if (res.status === 401) {
+      return { id: "tavily", status: "invalid", message: "Tavily این کلید را نپذیرفت (HTTP 401)." };
+    }
+    if (res.status === 429) {
+      return { id: "tavily", status: "rate_limited", message: "محدودیت موقت بررسی وضعیت Tavily اعمال شده است." };
+    }
+    return { id: "tavily", status: "unavailable", message: `Tavily پاسخ خطا داد (HTTP ${res.status}).` };
+  } catch {
+    return { id: "tavily", status: "unavailable", message: "اتصال به Tavily برقرار نشد یا زمان بررسی تمام شد." };
+  }
+}
+
+async function checkConnectionStatus(env: Env): Promise<ConnectionStatusPayload> {
+  if (connectionStatusCache && Date.now() < connectionStatusCache.expiresAt) {
+    return connectionStatusCache.payload;
+  }
+  if (connectionStatusInFlight) return connectionStatusInFlight;
+
+  connectionStatusInFlight = (async () => {
+    const checks = await Promise.all([
+      Promise.resolve({ id: "worker", status: "connected" as const, message: "این پاسخ از Worker فعال ارائه شده است." }),
+      (async (): Promise<ConnectionCheck> => {
+        try {
+          await env.AI.run(LLM_MODEL, {
+            messages: [{ role: "user", content: "Reply with OK." }],
+            max_tokens: 1,
+            temperature: 0,
+          });
+          return { id: "ai_chat", status: "connected", message: "مدل چت Workers AI پاسخ داد." };
+        } catch {
+          return { id: "ai_chat", status: "unavailable", message: "مدل چت Workers AI پاسخ نداد." };
+        }
+      })(),
+      (async (): Promise<ConnectionCheck> => {
+        try {
+          const result = (await env.AI.run(EMBEDDING_MODEL, { text: ["status"] })) as any;
+          if (!Array.isArray(result?.data) || !result.data[0]?.length) throw new Error("embedding unavailable");
+          return { id: "ai_embedding", status: "connected", message: "مدل embedding برای RAG پاسخ داد." };
+        } catch {
+          return { id: "ai_embedding", status: "unavailable", message: "مدل embedding برای RAG پاسخ نداد." };
+        }
+      })(),
+      (async (): Promise<ConnectionCheck> => {
+        try {
+          await env.VECTORIZE.describe();
+          return { id: "vectorize", status: "connected", message: "Index وکتوری پاسخ داد." };
+        } catch {
+          return { id: "vectorize", status: "unavailable", message: "Index وکتوری در دسترس نیست." };
+        }
+      })(),
+      (async (): Promise<ConnectionCheck> => {
+        try {
+          const res = await fetch(`${EDGE_SEARCH_URL}?q=${encodeURIComponent("Cloudflare Workers")}`, {
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!res.ok) return { id: "edgesearch", status: "unavailable", message: `EdgeSearch پاسخ خطا داد (HTTP ${res.status}).` };
+          const data = (await res.json()) as any;
+          if (!Array.isArray(data?.results)) throw new Error("unexpected response");
+          return { id: "edgesearch", status: "connected", message: "EdgeSearch پاسخ داد؛ این لایه جستجوی اصلی است." };
+        } catch {
+          return { id: "edgesearch", status: "unavailable", message: "EdgeSearch پاسخ نداد یا زمان بررسی تمام شد." };
+        }
+      })(),
+      checkTavilyStatus(env),
+      checkGitHubStatus(env),
+    ]);
+    const payload: ConnectionStatusPayload = { checkedAt: new Date().toISOString(), checks };
+    connectionStatusCache = { expiresAt: Date.now() + CONNECTION_STATUS_CACHE_MS, payload };
+    return payload;
+  })();
+
+  try {
+    return await connectionStatusInFlight;
+  } finally {
+    connectionStatusInFlight = null;
+  }
+}
+
 // ---------- فیلتر امنیتی: حذف کاراکترهای چینی/ژاپنی/کره‌ای از جواب چت ----------
 function stripCJK(s: string): string {
   if (!s) return s;
@@ -672,7 +808,7 @@ async function runAgent(
 
 // ---------- روت‌های Worker ----------
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const cors = {
       "Access-Control-Allow-Origin": "*",
@@ -733,6 +869,20 @@ export default {
         { answer, tools, mode, thinking, codes },
         { headers: cors }
       );
+    }
+
+    // --- وضعیت اتصال سرویس‌ها (فقط بررسی؛ بدون نمایش یا تغییر سکرت‌ها) ---
+    if (url.pathname === "/connection-status" && request.method === "GET") {
+      const cacheKey = new Request(`${url.origin}/connection-status`, { method: "GET" });
+      const cached = await caches.default.match(cacheKey);
+      if (cached) return cached;
+
+      const status = await checkConnectionStatus(env);
+      const response = Response.json(status, {
+        headers: { ...cors, "cache-control": "public, max-age=60" },
+      });
+      ctx.waitUntil(caches.default.put(cacheKey, response.clone()).catch(() => {}));
+      return response;
     }
 
     // --- ۴) پنل تست وب ---

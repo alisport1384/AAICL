@@ -12,6 +12,7 @@
 |---|---|
 | Worker | ✅ `https://flash-agent.alisport1384.workers.dev` |
 | پنل تست وب | ✅ `https://flash-agent.alisport1384.workers.dev/panel` |
+| وضعیت اتصال سرویس‌ها | ✅ فقط‌خواندنی؛ تب وضعیت در پنل + `GET /connection-status` |
 | ایندکس Vectorize (`flash-docs`) | ✅ ۱۰۲۴ بُعد، cosine |
 | چت + حافظه مکالمه | ✅ تاریخچه در مرورگر + ارسال به سرور |
 | دو سطح برخورد (نرمال / مخالف) | ✅ با toggle در پنل |
@@ -92,6 +93,7 @@ npx wrangler deploy
 | POST | `/ingest` | `{text, source}` | ذخیره سند در RAG |
 | POST | `/translate` | `{text, target_lang}` | ترجمه مستقیم (بدون فیلتر زبانی) |
 | GET | `/panel` | — | پنل تست وب |
+| GET | `/connection-status` | — | بررسی فقط‌خواندنی وضعیت Worker، AI، Vectorize، جستجو و GitHub |
 | POST | `/debug-rag` | `{query}` | تست مستقیم جستجوی وکتوری با امتیاز |
 | POST | `/debug-search` | `{query}` | تست جستجوی دو لایه‌ای (کدوم لایه جواب داد) |
 | POST | `/debug-code` | `{code}` | تست مستقیم محاسبه‌گر ریاضی |
@@ -120,6 +122,7 @@ curl -X POST .../chat -H "Content-Type: application/json" -d '{
 - **تب اسناد:** ذخیره سند در RAG
 - **تب ترجمه:** با انتخاب زبان مقصد
 - **تب تست RAG:** جستجوی مستقیم با نمایش امتیاز
+- **تب وضعیت اتصال:** فقط وضعیت Worker، مدل‌های چت و embedding، Vectorize، EdgeSearch، Tavily و GitHub را نشان می‌دهد؛ هیچ توکنی نمایش داده یا تغییر داده نمی‌شود. بررسی‌ها سمت Worker تا ۶۰ ثانیه cache می‌شوند. اعتبار GitHub API بررسی می‌شود اما Workflow اجرا نمی‌شود؛ بررسی Tavily از `/usage` کردیت جستجو مصرف نمی‌کند (خود API بررسی Tavily محدودیت نرخ دارد). بررسی Workers AI شامل فراخوانی‌های بسیار کوچک برای مدل چت و embedding است.
 
 ---
 
@@ -175,6 +178,8 @@ Cloudflare نمی‌تونه `eval` کنه و CPU رایگان ۱۰ms هست؛ �
 | سقف انتظار Worker | ۱۱۰ ثانیه (backoff از ۳ ثانیه تا ۸ ثانیه) |
 | هزینه | رایگان (ریپوی عمومی — سقف ۶ ساعت هر job) |
 | سکرت | `wrangler secret put GH_TOKEN` (توکن با scope repo + workflow) |
+
+**محدودیت کلون/ویرایش ریپو:** Runner می‌تواند با `git` یک ریپوی **عمومی** را کلون و داخل همان job ویرایش کند؛ کلون عمومی AAICL با موفقیت آزمایش شده. اما job موقتی است و با پایان اجرا فایل‌ها پاک می‌شوند؛ workflow فعلی فقط stdout/stderr/exit_code را برمی‌گرداند و patch یا فایل‌های ویرایش‌شده را نگه نمی‌دارد. اجرای کد به توکن GitHub دسترسی ندارد، پس کلون خصوصی و push تغییرات در این طراحی فعال نیستند.
 
 **قانون پرامپت:** `run_program` فقط **یک بار** در هر سوال فراخوانی بشه (تکرار ممنوع — سقف زمانی داره)؛ `run_code` برای محاسبات تک‌خطی سریع باقی می‌مونه. تست: `POST /debug-exec {language, code}`.
 
