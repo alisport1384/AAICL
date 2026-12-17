@@ -51,7 +51,7 @@ const TOOLS: any[] = [
     function: {
       name: "run_code",
       description:
-        "اجرای کد جاوااسکریپت برای محاسبات ریاضی، تبدیل واحد، پردازش JSON و متن (مثل ترمینال). فقط محاسبات محلی — بدون دسترسی به فایل یا اینترنت. کد کوتاه بنویس؛ حلقه‌های سنگین با محدودیت CPU ممکنه خطا بدن.",
+        "محاسبه یک عبارت ریاضی تک‌خطی (مثل 5 * 24.5 * 132000 یا (35*1000/3600).toFixed(3)). پشتیبانی: اعداد (فارسی/لاتین)، عملگرهای + - * / % **، پرانتز، توابع round, floor, ceil, abs, sqrt, pow, min, max, log, log10, exp, trunc و متد toFixed. بدون return، بدون متغیر، بدون حلقه. اعداد رو عیناً از متن کاربر کپی کن و جواب نهایی رو عیناً از خروجی بیاور — بازنویسی ممنوع.",
       parameters: {
         type: "object",
         properties: {
@@ -218,7 +218,7 @@ const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
 - حافظه مکالمه: به پیام‌های قبلی (تاریخچه) تکیه کن؛ اسم، ترجیحات و توضیحاتی که کاربر قبلاً داده رو فراموش نکن و بهش استناد کن.
 - اگه سوال درباره اسناد داخلی بود، از rag_search استفاده کن.
 - اگه اطلاعات به‌روز لازم بود (قیمت، اخبار، وضعیت بازار و...)، از web_search استفاده کن.
-- برای محاسبات ریاضی، تبدیل واحد، پردازش JSON یا هر کد کوتاه محلی، از run_code استفاده کن.
+- برای محاسبات ریاضی، تبدیل واحد، درصد یا هر کد کوتاه محلی، از run_code استفاده کن. قواعد مهم: (۱) اعداد ورودی رو دقیقاً از متن کاربر کپی کن، نه از حافظه یا حدس. (۲) قبل از نوشتن فرمول، دقیقاً مشخص کن سوال چه عددی رو می‌خواد (مثلاً «جمع کل» یعنی اصل مبلغ + درصد، نه خود درصد). (۳) جواب نهایی رو عیناً از خروجی کد بیاور؛ هرگز عدد خروجی رو دوباره تایپ، بازنویسی یا اصلاح نکن. (۴) داخل کد از toLocaleString استفاده نکن و عدد خام بده. (۵) جواب آخرین پیام باید مستقیماً نتیجه کد باشه؛ هرگز درباره فرایند، «صبر کنید» یا قدم‌های بعدی حرف نزن. (۶) اگه مبلغ با واحد «میلیون» یا «هزار» داده شده، اول در فرمول به واحد پایه تبدیل کن (۲.۵ میلیون = 2500000) و جواب رو هم به همون واحد پایه بده.
 - سوالات مرکب: اگه سوال چند بخش داره (مثلاً "هم قیمت به کیلو هم به شاخه")، برای هر بخش جداگانه و با عبارت مستقل جستجو کن و در نهایت همه بخش‌ها رو پاسخ بده. می‌تونی چند بار web_search صدا بزنی.
 - هیچوقت بدون تلاش برای جستجو نگو "اطلاعات ندارم"؛ اول حداقل یکی‌دو جستجوی مرتبط بزن.
 - اگه کاربر خواست ترجمه کنه، از translate استفاده کن.
@@ -237,16 +237,183 @@ const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: ی�
 - برای محاسبات، از run_code استفاده کن. از بقیه ابزارها مثل حالت عادی استفاده کن و به زبان کاربر جواب بده.
 - قاعده زبانی مهم: تمام متن خروجی به همون زبان کاربر باشه. استفاده از کاراکترها یا کلمات چینی، ژاپنی یا کره‌ای مطلقاً ممنوعه.`;
 
-// ---------- ابزار run_code: اجرای کد جاوااسکریپت (شبیه ترمینال) ----------
+// ---------- ابزار run_code: محاسبه‌گر عبارات ریاضی امن ----------
+// Cloudflare در زمان درخواست eval/new Function رو مسدود می‌کنه، پس
+// یک parser بازگشتی-نزولی می‌نویسیم: اعداد، عملگرها، پرانتز، توابع رایج.
+function normalizeDigits(s: string): string {
+  return s
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/٫/g, ".")
+    .replace(/٬/g, ",");
+}
+
+function evalMathExpr(input: string): number | string {
+  const s = normalizeDigits(input);
+  type Tok = { t: string; v?: any };
+  const toks: Tok[] = [];
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) {
+      i++;
+      continue;
+    }
+    if (/[0-9]/.test(c)) {
+      const m = /^[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?/.exec(s.slice(i));
+      if (!m) throw new Error("عدد نامعتبر");
+      toks.push({ t: "num", v: parseFloat(m[0].replace(/,/g, "")) });
+      i += m[0].length;
+      continue;
+    }
+    const fm = /^(Math\.)?([A-Za-z_][A-Za-z0-9_]*)/.exec(s.slice(i));
+    if (fm) {
+      toks.push({ t: "fn", v: fm[2] });
+      i += fm[0].length;
+      continue;
+    }
+    if (c === "(") { toks.push({ t: "lp" }); i++; continue; }
+    if (c === ")") { toks.push({ t: "rp" }); i++; continue; }
+    if (c === ",") { toks.push({ t: "comma" }); i++; continue; }
+    if (c === ".") { toks.push({ t: "dot" }); i++; continue; }
+    if (c === "*" && s[i + 1] === "*") { toks.push({ t: "op", v: "**" }); i += 2; continue; }
+    if (c === "^") { toks.push({ t: "op", v: "**" }); i++; continue; }
+    if ("+-*/%".includes(c)) { toks.push({ t: "op", v: c }); i++; continue; }
+    throw new Error(`کاراکتر پشتیبانی‌نشده: ${c}`);
+  }
+
+  let p = 0;
+  const peek = () => toks[p];
+  const next = () => toks[p++];
+  const expect = (t: string) => {
+    const tk = next();
+    if (!tk || tk.t !== t) throw new Error("ساختار عبارت نامعتبره");
+    return tk;
+  };
+
+  function parseArgs(): any[] {
+    const args: any[] = [];
+    if (peek() && peek()!.t !== "rp") {
+      args.push(parseExpr());
+      while (peek() && peek()!.t === "comma") {
+        next();
+        args.push(parseExpr());
+      }
+    }
+    expect("rp");
+    return args;
+  }
+
+  function applyFn(name: string, args: number[]): number {
+    switch (name) {
+      case "abs": return Math.abs(args[0]);
+      case "round": return Math.round(args[0]);
+      case "floor": return Math.floor(args[0]);
+      case "ceil": return Math.ceil(args[0]);
+      case "sqrt": return Math.sqrt(args[0]);
+      case "pow": return Math.pow(args[0], args[1]);
+      case "min": return Math.min(...args);
+      case "max": return Math.max(...args);
+      case "log": return Math.log(args[0]);
+      case "log10": return Math.log10(args[0]);
+      case "exp": return Math.exp(args[0]);
+      case "trunc": return Math.trunc(args[0]);
+      case "sign": return Math.sign(args[0]);
+      default:
+        throw new Error(
+          `تابع پشتیبانی‌نشده: ${name}. مجاز: abs, round, floor, ceil, sqrt, pow, min, max, log, log10, exp, trunc, sign`
+        );
+    }
+  }
+
+  function parsePostfix(v: any): any {
+    while (peek() && peek()!.t === "dot") {
+      next();
+      const nameTok = next();
+      if (!nameTok || nameTok.t !== "fn") throw new Error("بعد از نقطه باید متد باشه");
+      expect("lp");
+      const args = parseArgs();
+      const name = nameTok.v;
+      const num = Number(v);
+      if (name === "toFixed") v = num.toFixed(Number(args[0] ?? 0));
+      else if (name === "toPrecision") v = num.toPrecision(Number(args[0]));
+      else throw new Error(`متد پشتیبانی‌نشده: ${name}. مجاز: toFixed, toPrecision`);
+    }
+    return v;
+  }
+
+  function parsePrimary(): any {
+    const tk = peek();
+    if (!tk) throw new Error("عبارت ناقصه");
+    if (tk.t === "num") { next(); return tk.v; }
+    if (tk.t === "fn") {
+      next();
+      expect("lp");
+      const args = parseArgs().map(Number);
+      return applyFn(tk.v, args);
+    }
+    if (tk.t === "lp") {
+      next();
+      const v = parseExpr();
+      expect("rp");
+      return v;
+    }
+    throw new Error("کاراکتر غیرمنتظره در عبارت");
+  }
+
+  function parseUnary(): any {
+    if (peek() && peek()!.t === "op" && (peek()!.v === "-" || peek()!.v === "+")) {
+      const op = next()!.v;
+      const v = parseUnary();
+      return op === "-" ? -Number(v) : Number(v);
+    }
+    return parsePostfix(parsePrimary());
+  }
+
+  function parsePow(): any {
+    let v = parseUnary();
+    while (peek() && peek()!.t === "op" && peek()!.v === "**") {
+      next();
+      v = Math.pow(Number(v), Number(parsePow()));
+    }
+    return v;
+  }
+
+  function parseTerm(): any {
+    let v = parsePow();
+    while (peek() && peek()!.t === "op" && ["*", "/", "%"].includes(peek()!.v)) {
+      const op = next()!.v;
+      const r = parsePow();
+      const a = Number(v), b = Number(r);
+      v = op === "*" ? a * b : op === "/" ? a / b : a % b;
+    }
+    return v;
+  }
+
+  function parseExpr(): any {
+    let v = parseTerm();
+    while (peek() && peek()!.t === "op" && (peek()!.v === "+" || peek()!.v === "-")) {
+      const op = next()!.v;
+      const r = parseTerm();
+      v = op === "+" ? Number(v) + Number(r) : Number(v) - Number(r);
+    }
+    return v;
+  }
+
+  const result = parseExpr();
+  if (p < toks.length) throw new Error("بعد از عبارت، محتوای اضافه هست");
+  if (typeof result === "number" && !isFinite(result)) {
+    throw new Error("نتیجه نامعینه (تقسیم بر صفر؟)");
+  }
+  return result;
+}
+
 function runCode(code: string): string {
   try {
-    const fn = new Function('"use strict";' + code);
-    const result = fn();
-    const out =
-      typeof result === "string" ? result : JSON.stringify(result ?? null);
-    return String(out).slice(0, 2000);
+    const v = evalMathExpr(code);
+    return String(v).slice(0, 500);
   } catch (e: any) {
-    return `خطا در اجرا: ${e?.message ?? String(e)}`;
+    return `خطا: ${e?.message ?? e} | پشتیبانی: اعداد، + - * / % **، پرانتز، توابع round/floor/ceil/abs/sqrt/pow/min/max/log و متد toFixed — تک‌خطی و بدون return`;
   }
 }
 
@@ -280,9 +447,15 @@ async function runAgent(
   userMessage: string,
   history: any[] = [],
   mode: "normal" | "skeptic" = "normal"
-): Promise<{ answer: string; tools: string[]; thinking: string }> {
+): Promise<{
+  answer: string;
+  tools: string[];
+  thinking: string;
+  codes: string[];
+}> {
   const toolsUsed: string[] = [];
   const thinkParts: string[] = [];
+  const codesRun: string[] = [];
   const messages: any[] = [
     {
       role: "system",
@@ -292,17 +465,21 @@ async function runAgent(
     { role: "user", content: userMessage },
   ];
 
-  // حداکثر ۵ دور ابزار تا از لوپ بی‌نهایت جلوگیری بشه
-  for (let step = 0; step < 5; step++) {
-    const res = (await env.AI.run(LLM_MODEL, {
+  // فراخوانی مدل با بودجه توکن قابل تنظیم
+  const callLLM = async (maxTokens: number) =>
+    (await env.AI.run(LLM_MODEL, {
       messages,
       tools: TOOLS,
       tool_choice: "auto",
-      max_tokens: 3000,
+      max_tokens: maxTokens,
     })) as any;
 
-    const toolCalls = res?.tool_calls ?? res?.choices?.[0]?.message?.tool_calls ?? [];
-    const message = res?.choices?.[0]?.message ?? res;
+  // حداکثر ۵ دور ابزار تا از لوپ بی‌نهایت جلوگیری بشه
+  for (let step = 0; step < 5; step++) {
+    let res = await callLLM(3000);
+
+    let toolCalls = res?.tool_calls ?? res?.choices?.[0]?.message?.tool_calls ?? [];
+    let message = res?.choices?.[0]?.message ?? res;
 
     // جمع‌آوری تفکر (reasoning) مدل در همه مراحل
     const reasoning = String(
@@ -312,11 +489,34 @@ async function runAgent(
 
     // اگه مدل ابزار نخواست، جواب نهایی رو برگردون
     if (!toolCalls.length) {
-      return {
-        answer: stripCJK(message?.content ?? res?.response ?? ""),
-        tools: toolsUsed,
-        thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
-      };
+      let content = String(message?.content ?? res?.response ?? "");
+
+      // جواب خالی (مثلاً reasoning کل بودجه رو خورده یا مدل بدون متن متوقف شده)
+      // → یک بار با بودجه خیلی بیشتر تلاش مجدد می‌کنیم
+      if (!content.trim()) {
+        thinkParts.pop(); // تفکر تکراری از تلاش اول حذف بشه
+        res = await callLLM(9000);
+        toolCalls =
+          res?.tool_calls ?? res?.choices?.[0]?.message?.tool_calls ?? [];
+        message = res?.choices?.[0]?.message ?? res;
+        const r2 = String(
+          message?.reasoning ?? message?.reasoning_content ?? ""
+        ).trim();
+        if (r2) thinkParts.push(r2);
+
+        if (!toolCalls.length) {
+          content = String(message?.content ?? res?.response ?? "");
+        }
+      }
+
+      if (!toolCalls.length) {
+        return {
+          answer: stripCJK(content),
+          tools: toolsUsed,
+          thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
+          codes: codesRun,
+        };
+      }
     }
 
     // پیام دستیار رو به تاریخچه اضافه کن
@@ -342,7 +542,9 @@ async function runAgent(
         } else if (name === "translate") {
           result = await runTranslate(env, args.text, args.target_lang);
         } else if (name === "run_code") {
-          result = runCode(String(args.code ?? ""));
+          const code = String(args.code ?? "");
+          codesRun.push(code.slice(0, 500));
+          result = runCode(code);
         } else {
           result = `ابزار ناشناخته: ${name}`;
         }
@@ -362,6 +564,7 @@ async function runAgent(
     answer: "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.",
     tools: toolsUsed,
     thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
+    codes: codesRun,
   };
 }
 
@@ -418,13 +621,16 @@ export default {
 
       const history = sanitizeHistory(body.history);
       const mode = body.mode === "skeptic" ? "skeptic" : "normal";
-      const { answer, tools, thinking } = await runAgent(
+      const { answer, tools, thinking, codes } = await runAgent(
         env,
         message,
         history,
         mode
       );
-      return Response.json({ answer, tools, mode, thinking }, { headers: cors });
+      return Response.json(
+        { answer, tools, mode, thinking, codes },
+        { headers: cors }
+      );
     }
 
     // --- ۴) پنل تست وب ---
@@ -436,6 +642,15 @@ export default {
           "cache-control": "no-cache",
         },
       });
+    }
+
+    // --- debug: تست مستقیم اجرای کد ---
+    if (url.pathname === "/debug-code" && request.method === "POST") {
+      const body = (await request.json()) as any;
+      return Response.json(
+        { result: runCode(String(body.code ?? "")) },
+        { headers: cors }
+      );
     }
 
     // --- debug: تست جستجوی دو لایه‌ای ---

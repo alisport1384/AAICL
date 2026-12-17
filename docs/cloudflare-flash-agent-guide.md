@@ -1,8 +1,8 @@
 # راهنمای کامل: ایجنت رایگان روی Cloudflare با GLM-4.7-Flash
 
-> **مدل اصلی:** `@cf/zai-org/glm-4.7-flash` — سریع، چندزبانه (۱۰۰+ زبان)، دارای Function Calling و Reasoning، کانتکست ۱۳۱,۰۷۲ توکن
-> **مدل embedding:** `@cf/baai/bge-m3` — چندزبانه (فارسی/انگلیسی/عربی...)، ۱۰۲۴ بُعد
-> **تاریخ مستند:** ۱۷ دسامبر ۲۰۲۶
+> **مدل:** `@cf/zai-org/glm-4.7-flash` — سریع، چندزبانه، Function Calling، Reasoning، کانتکست ۱۳۱,۰۷۲ توکن
+> **embedding:** `@cf/baai/bge-m3` — چندزبانه (فارسی/انگلیسی/عربی...)، ۱۰۲۴ بُعد
+> **تاریخ آخرین به‌روزرسانی:** ۱۷ دسامبر ۲۰۲۶
 
 ---
 
@@ -10,28 +10,31 @@
 
 | آیتم | وضعیت |
 |---|---|
-| Worker | ✅ دیپلوی شده: `https://flash-agent.alisport1384.workers.dev` |
-| ایندکس Vectorize (`flash-docs`) | ✅ ساخته شده — ۱۰۲۴ بُعد، cosine |
-| چت + RAG | ✅ تست شده — جواب‌ها از سند ذخیره‌شده استخراج می‌شه |
-| ترجمه | ✅ تست شده — فارسی، عربی، ترکی... با خط بومی |
-| جستجوی وب | ⏳ منتظر کلید رایگان Tavily (مرحله ۳) |
-| کد | `/home/user/flash-agent/` |
-
-**تست موفق RAG:** سند «۷ روز مرجوعی + شماره ۰۲۱-۱۲۳۴۵۶۷۸» ذخیره شد، سوال «قوانین مرجوعی چیه؟» دقیقاً همین جزئیات رو برگرداند (امتیاز شباهت ۰.۵۵).
+| Worker | ✅ `https://flash-agent.alisport1384.workers.dev` |
+| پنل تست وب | ✅ `https://flash-agent.alisport1384.workers.dev/panel` |
+| ایندکس Vectorize (`flash-docs`) | ✅ ۱۰۲۴ بُعد، cosine |
+| چت + حافظه مکالمه | ✅ تاریخچه در مرورگر + ارسال به سرور |
+| دو سطح برخورد (نرمال / مخالف) | ✅ با toggle در پنل |
+| اکشن‌های پیام (کپی/ویرایش/بازارسال) | ✅ hover روی هر پیام |
+| نمایش تفکر مدل (reasoning) | ✅ بخش جمع‌شونده 💭 |
+| جستجوی دو لایه‌ای (EdgeSearch → Tavily) | ✅ |
+| ابزار محاسبه `run_code` | ✅ محاسبه‌گر عبارات امن (بدون eval) |
+| ترجمه با خط بومی | ✅ |
+| کد + مستند در گیتهابت | ✅ github.com/alisport1384/AAICL |
 
 ---
 
 ## فهرست
 
 1. [معماری کلی](#1-معماری-کلی)
-2. [پیش‌نیازها](#2-پیش-نیازها)
-3. [مرحله ۱: پروژه Worker](#3-مرحله-۱-پروژه-worker)
-4. [مرحله ۲: ایندکس Vectorize](#4-مرحله-۲-ایندکس-vectorize)
-5. [مرحله ۳: کلید Tavily برای جستجو](#5-مرحله-۳-کلید-tavily-برای-جستجو)
-6. [مرحله ۴: کد Worker (نسخه نهایی)](#6-مرحله-۴-کد-worker-نسخه-نهایی)
-7. [مرحله ۵: دیپلوی و تست](#7-مرحله-۵-دیپلوی-و-تست)
-8. [مرحله ۶: اتصال اپ تو](#8-مرحله-۶-اتصال-اپ-تو)
-9. [سهمیه رایگان و محاسبه هزینه](#9-سهمیه-رایگان-و-محاسبه-هزینه)
+2. [پیش‌نیازها و استقرار](#2-پیش‌نیازها-و-استقرار)
+3. [اندپوینت‌ها](#3-اندپوینتها)
+4. [پنل تست وب](#4-پنل-تست-وب)
+5. [دو سطح برخورد](#5-دو-سطح-برخورد)
+6. [سیستم ابزارها](#6-سیستم-ابزارها)
+7. [جستجوی دو لایه‌ای](#7-جستجوی-دو-لایهای)
+8. [سهمیه رایگان و هزینه](#8-سهمیه-رایگان-و-هزینه)
+9. [محدودیت‌های مهم Cloudflare](#9-محدودیتهای-مهم-cloudflare)
 10. [رفع اشکال](#10-رفع-اشکال)
 11. [منابع](#11-منابع)
 
@@ -40,494 +43,171 @@
 ## ۱. معماری کلی
 
 ```
-کاربر / اپ تو
-      │
-      ▼
-Worker (Cloudflare) ── رایگان، ۱۰۰,۰۰۰ درخواست در روز
-      │
-      ├──► Workers AI: @cf/zai-org/glm-4.7-flash  (مغز ایجنت + ترجمه)
-      ├──► Workers AI: @cf/baai/bge-m3            (embedding چندزبانه برای RAG)
-      ├──► Vectorize: دیتابیس وکتوری برای RAG (رایگان)
-      └──► Tavily API: جستجوی وب (۱,۰۰۰ کردیت رایگان در ماه)
+کاربر / اپ
+   │
+   ▼
+Cloudflare Worker (رایگان — ۱۰۰K درخواست/روز)
+   │
+   ├──► Workers AI: @cf/zai-org/glm-4.7-flash   ← مغز ایجنت + ترجمه + تفکر
+   ├──► Workers AI: @cf/baai/bge-m3             ← embedding چندزبانه (۱۰۲۴ بُعد)
+   ├──► Vectorize                                ← دیتابیس وکتوری RAG
+   ├──► لایه ۱: EdgeSearch (جستجوی رایگان خودی)
+   └──► لایه ۲: Tavily (پشتیبان — ۱۰۰۰ کردیت/ماه)
 ```
 
-**چرخه کار ایجنت:**
-1. کاربر سوال می‌پرسه
-2. مدل تصمیم می‌گیره: جواب مستقیم بدم؟ یا از RAG استفاده کنم؟ یا وب رو بگردم؟ یا ترجمه کنم؟
-3. اگه ابزار خواست، Worker اون ابزار رو اجرا می‌کنه و نتیجه رو به مدل برمی‌گردونه
-4. مدل جواب نهایی رو می‌سازه (حداکثر ۵ دور ابزار)
-
-وقتی کسی سوال نمی‌پرسه، هیچی اجرا نمی‌شه و هزینه صفره.
+**چرخه ایجنت:** سوال کاربر → مدل با پرامپت سطح انتخابی (نرمال/مخالف) → تصمیم برای ابزار → حداکثر ۵ دور ابزار → جواب نهایی + لیست ابزارها + تفکر مدل.
 
 ---
 
-## ۲. پیش‌نیازها
+## ۲. پیش‌نیازها و استقرار
 
-- ✅ اکانت Cloudflare (با توکن API — قبلاً ست شده)
-- ✅ Node.js 20
-- ⏳ کلید رایگان Tavily (فقط برای جستجوی وب)
-
----
-
-## ۳. مرحله ۱: پروژه Worker
-
-پروژه از قبل ساخته شده: `/home/user/flash-agent/`
-
-**ساختار:**
-```
-flash-agent/
-├── wrangler.jsonc    # تنظیمات: binding های AI و VECTORIZE
-├── package.json
-├── tsconfig.json
-└── src/
-    └── index.ts      # کد اصلی ایجنت
-```
-
-**`wrangler.jsonc`:**
-```jsonc
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "flash-agent",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-01",
-  "ai": {
-    "binding": "AI"
-  },
-  "vectorize": [
-    {
-      "binding": "VECTORIZE",
-      "index_name": "flash-docs"
-    }
-  ]
-}
-```
-
-**دستور دیپلوی (در پوشه پروژه):**
 ```bash
+cd flash-agent
+npm install
+
 export XDG_CONFIG_HOME=/home/user/.wrangler-config
-export CLOUDFLARE_API_TOKEN=$(cat /home/user/.cf_token)
+export CLOUDFLARE_API_TOKEN=...
 export CLOUDFLARE_ACCOUNT_ID=480f337af2767befe84484307d4ff09c
-npx wrangler deploy
-```
 
----
-
-## ۴. مرحله ۲: ایندکس Vectorize
-
-ایندکس با مدل `bge-m3` ساخته شده (۱۰۲۴ بُعد، چندزبانه):
-
-```bash
+# ایندکس RAG (فقط یک بار — ابعاد با مدل bge-m3)
 npx wrangler vectorize create flash-docs --dimensions=1024 --metric=cosine
-```
 
-> ⚠️ **قانون طلایی RAG:** مدل embedding سند و سوال باید یکی باشه و ابعاد ایندکس باید باهاش بخونه. تغییر بعد از ساخت ممکن نیست.
->
-> 💡 **چرا bge-m3؟** مدل قبلی (`bge-base-en-v1.5`) فقط انگلیسی بود و برای متن فارسی امتیاز شباهت زیر آستانه می‌افتاد. `bge-m3` هم فارسی رو می‌فهمه هم ارزون‌تره (۱,۰۷۵ Neuron در برابر ۶,۰۵۸).
-
----
-
-## ۵. مرحله ۳: کلید Tavily برای جستجو
-
-جستجوی وب تنها بخشیه که هنوز فعال نیست. برای فعال‌شدنش:
-
-۱. برو به `tavily.com` و ثبت‌نام کن (رایگان، بدون کارت)
-۲. از داشبورد، `API Key` رو کپی کن (پلن رایگان: ۱,۰۰۰ کردیت در ماه، هر جستجوی `basic` یک کردیت)
-۳. کلید رو بده تا با دستور زیر ست بشه:
-
-```bash
-export XDG_CONFIG_HOME=/home/user/.wrangler-config
-export CLOUDFLARE_API_TOKEN=$(cat /home/user/.cf_token)
-export CLOUDFLARE_ACCOUNT_ID=480f337af2767befe84484307d4ff09c
-cd /home/user/flash-agent
+# کلید جستجوی پشتیبان
 npx wrangler secret put TAVILY_API_KEY
-# سپس کلید رو پیست کن و Enter بزن
+
+# دیپلوی
 npx wrangler deploy
 ```
 
-> کلید هرگز تو کد فرانت‌اند قرار نمی‌گیره؛ فقط تو Worker (Secret) ذخیره می‌شه.
+**نکته:** بعد از هر دیپلوی چند ثانیه طول می‌کشه نسخه جدید همه‌جا برسه — بلافاصله تست نکن.
 
 ---
 
-## ۶. مرحله ۴: کد Worker (نسخه نهایی)
+## ۳. اندپوینت‌ها
 
-فایل `src/index.ts` — همین کد الان دیپلوی شده:
+| متد | مسیر | بدنه | توضیح |
+|---|---|---|---|
+| POST | `/chat` | `{message, history?, mode?}` | چت ایجنت — خروجی: `answer, tools, mode, thinking, codes` |
+| POST | `/ingest` | `{text, source}` | ذخیره سند در RAG |
+| POST | `/translate` | `{text, target_lang}` | ترجمه مستقیم (بدون فیلتر زبانی) |
+| GET | `/panel` | — | پنل تست وب |
+| POST | `/debug-rag` | `{query}` | تست مستقیم جستجوی وکتوری با امتیاز |
+| POST | `/debug-search` | `{query}` | تست جستجوی دو لایه‌ای (کدوم لایه جواب داد) |
+| POST | `/debug-code` | `{code}` | تست مستقیم محاسبه‌گر ریاضی |
 
-```typescript
-// ============================================================
-// ایجنت Flash روی Cloudflare
-// چت + RAG + جستجوی وب + ترجمه + تولز
-// ============================================================
-
-export interface Env {
-  AI: Ai;
-  VECTORIZE: Vectorize;
-  TAVILY_API_KEY: string;
-}
-
-const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
-const EMBEDDING_MODEL = "@cf/baai/bge-m3"; // چندزبانه، ۱۰۲۴ بُعد
-
-// ---------- ابزارهایی که مدل می‌تونه صدا بزنه ----------
-const TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "rag_search",
-      description:
-        "جستجو در اسناد داخلی (دانش خودت). وقتی سوال درباره اطلاعات داخلی، محصول، قوانین یا اسناد توئه، از این استفاده کن.",
-      parameters: {
-        type: "object",
-        properties: {
-          query: { type: "string", description: "سوال برای جستجو در اسناد" },
-        },
-        required: ["query"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "web_search",
-      description:
-        "جستجوی وب برای اطلاعات به‌روز (اخبار، قیمت، رویدادهای جدید).",
-      parameters: {
-        type: "object",
-        properties: {
-          query: { type: "string", description: "عبارت جستجو" },
-        },
-        required: ["query"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "translate",
-      description: "ترجمه متن به زبان مقصد.",
-      parameters: {
-        type: "object",
-        properties: {
-          text: { type: "string", description: "متن برای ترجمه" },
-          target_lang: {
-            type: "string",
-            description: "زبان مقصد مثل fa, en, ar, tr",
-          },
-        },
-        required: ["text", "target_lang"],
-      },
-    },
-  },
-];
-
-// ---------- تکه‌تکه کردن متن برای RAG ----------
-function chunkText(text: string, maxChars = 800): string[] {
-  const paragraphs = text.split(/\n+/);
-  const chunks: string[] = [];
-  let current = "";
-  for (const p of paragraphs) {
-    if ((current + p).length > maxChars && current) {
-      chunks.push(current.trim());
-      current = p;
-    } else {
-      current += (current ? "\n" : "") + p;
-    }
-  }
-  if (current.trim()) chunks.push(current.trim());
-  return chunks;
-}
-
-// ---------- اجرای ابزار RAG ----------
-async function runRagSearch(env: Env, query: string) {
-  const emb = (await env.AI.run(EMBEDDING_MODEL, {
-    text: [query],
-  })) as any;
-  const queryVector = emb.data[0];
-  const result = await env.VECTORIZE.query(queryVector, {
-    topK: 5,
-    returnMetadata: "all",
-  });
-  const hits = result.matches
-    .filter((m) => m.score > 0.35)
-    .map((m) => ({
-      text: String((m.metadata as any)?.text ?? ""),
-      source: String((m.metadata as any)?.source ?? ""),
-      score: m.score,
-    }));
-  return hits;
-}
-
-// ---------- اجرای ابزار جستجوی وب (Tavily) ----------
-async function runWebSearch(env: Env, query: string) {
-  const res = await fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      api_key: env.TAVILY_API_KEY,
-      query,
-      max_results: 5,
-      search_depth: "basic", // basic = ۱ کردیت
-    }),
-  });
-  if (!res.ok) {
-    return { error: `Tavily error: ${res.status}` };
-  }
-  const data = (await res.json()) as any;
-  return (data.results ?? []).map((r: any) => ({
-    title: r.title,
-    url: r.url,
-    content: r.content,
-  }));
-}
-
-// ---------- اجرای ابزار ترجمه ----------
-async function runTranslate(env: Env, text: string, targetLang: string) {
-  const res = (await env.AI.run(LLM_MODEL, {
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are a professional translator. Translate accurately and keep formatting. Always write the translation in the native script/alphabet of the target language (e.g. Persian for fa, Arabic for ar, Cyrillic for ru). Never transliterate into Latin letters.",
-      },
-      {
-        role: "user",
-        content: `Translate to language code "${targetLang}":\n\n${text}`,
-      },
-    ],
-    max_tokens: 2000,
-  })) as any;
-  return (
-    res?.choices?.[0]?.message?.content ??
-    res?.response ??
-    ""
-  );
-}
-
-// ---------- لوپ اصلی ایجنت ----------
-async function runAgent(env: Env, userMessage: string) {
-  const messages: any[] = [
-    {
-      role: "system",
-      content: `تو یک دستیار هوشمند فارسی هستی.
-- اگه سوال درباره اسناد داخلی بود، از rag_search استفاده کن.
-- اگه اطلاعات به‌روز لازم بود، از web_search استفاده کن.
-- اگه کاربر خواست ترجمه کنه، از translate استفاده کن.
-- همیشه به زبان کاربر جواب بده.`,
-    },
-    { role: "user", content: userMessage },
-  ];
-
-  // حداکثر ۵ دور ابزار تا از لوپ بی‌نهایت جلوگیری بشه
-  for (let step = 0; step < 5; step++) {
-    const res = (await env.AI.run(LLM_MODEL, {
-      messages,
-      tools: TOOLS,
-      tool_choice: "auto",
-      max_tokens: 1500,
-    })) as any;
-
-    const toolCalls =
-      res?.tool_calls ?? res?.choices?.[0]?.message?.tool_calls ?? [];
-    const message = res?.choices?.[0]?.message ?? res;
-
-    // اگه مدل ابزار نخواست، جواب نهایی رو برگردون
-    if (!toolCalls.length) {
-      return message?.content ?? res?.response ?? "";
-    }
-
-    // پیام دستیار رو به تاریخچه اضافه کن
-    messages.push({
-      role: "assistant",
-      content: message?.content ?? null,
-      tool_calls: toolCalls,
-    });
-
-    // هر ابزار رو اجرا کن و نتیجه رو برگردون
-    for (const call of toolCalls) {
-      const name = call.name ?? call.function?.name;
-      const rawArgs = call.arguments ?? call.function?.arguments ?? {};
-      const args = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
-      let result: any = "";
-
-      try {
-        if (name === "rag_search") {
-          result = await runRagSearch(env, args.query);
-        } else if (name === "web_search") {
-          result = await runWebSearch(env, args.query);
-        } else if (name === "translate") {
-          result = await runTranslate(env, args.text, args.target_lang);
-        } else {
-          result = `ابزار ناشناخته: ${name}`;
-        }
-      } catch (e: any) {
-        result = `خطا در اجرای ${name}: ${e?.message ?? e}`;
-      }
-
-      messages.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: typeof result === "string" ? result : JSON.stringify(result),
-      });
-    }
-  }
-
-  return "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.";
-}
-
-// ---------- روت‌های Worker ----------
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    const cors = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    };
-
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers: cors });
-    }
-
-    // --- ۱) اضافه کردن سند به RAG ---
-    if (url.pathname === "/ingest" && request.method === "POST") {
-      const body = (await request.json()) as any;
-      const text = String(body.text ?? "");
-      const source = String(body.source ?? "doc");
-      if (!text)
-        return Response.json(
-          { error: "text خالیه" },
-          { status: 400, headers: cors }
-        );
-
-      const chunks = chunkText(text);
-      const emb = (await env.AI.run(EMBEDDING_MODEL, { text: chunks })) as any;
-      const vectors = chunks.map((c, i) => ({
-        id: `${source}-${Date.now()}-${i}`,
-        values: emb.data[i],
-        metadata: { text: c, source },
-      }));
-      await env.VECTORIZE.upsert(vectors);
-      return Response.json(
-        { ok: true, inserted: vectors.length },
-        { headers: cors }
-      );
-    }
-
-    // --- ۲) چت با ایجنت ---
-    if (url.pathname === "/chat" && request.method === "POST") {
-      const body = (await request.json()) as any;
-      const message = String(body.message ?? "");
-      if (!message)
-        return Response.json(
-          { error: "message خالیه" },
-          { status: 400, headers: cors }
-        );
-
-      const answer = await runAgent(env, message);
-      return Response.json({ answer }, { headers: cors });
-    }
-
-    // --- debug: تست RAG بدون ایجنت ---
-    if (url.pathname === "/debug-rag" && request.method === "POST") {
-      const body = (await request.json()) as any;
-      const hits = await runRagSearch(env, String(body.query ?? ""));
-      return Response.json({ hits }, { headers: cors });
-    }
-
-    // --- ۳) ترجمه مستقیم (بدون ایجنت) ---
-    if (url.pathname === "/translate" && request.method === "POST") {
-      const body = (await request.json()) as any;
-      const out = await runTranslate(
-        env,
-        String(body.text ?? ""),
-        String(body.target_lang ?? "fa")
-      );
-      return Response.json({ translation: out }, { headers: cors });
-    }
-
-    return Response.json(
-      { ok: true, endpoints: ["/ingest", "/chat", "/translate", "/debug-rag"] },
-      { headers: cors }
-    );
-  },
-} satisfies ExportedHandler<Env>;
-```
-
----
-
-## ۷. مرحله ۵: دیپلوی و تست
-
-**دیپلوی:**
+**نمونه `/chat` با تاریخچه:**
 ```bash
-npx wrangler deploy
+curl -X POST .../chat -H "Content-Type: application/json" -d '{
+  "message": "پس اسمم چی بود؟",
+  "history": [{"role":"user","content":"اسم من سارا است"},
+               {"role":"assistant","content":"سلام سارا!"}],
+  "mode": "normal"
+}'
 ```
-
-**تست‌های انجام‌شده (همه موفق):**
-
-```bash
-# ۱) ذخیره سند
-curl -X POST https://flash-agent.alisport1384.workers.dev/ingest \
-  -H "Content-Type: application/json" \
-  -d '{"text":"قوانین مرجوعی: مشتری تا ۷ روز ...","source":"rules"}'
-
-# ۲) چت RAG — جواب از سند استخراج شد ✅
-curl -X POST https://flash-agent.alisport1384.workers.dev/chat \
-  -H "Content-Type: application/json" \
-  -d '{"message":"قوانین مرجوعی چیه؟"}'
-
-# ۳) ترجمه — «سلام، چطوری هستید؟» ✅
-curl -X POST https://flash-agent.alisport1384.workers.dev/translate \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Hello, how are you?","target_lang":"fa"}'
-
-# ۴) تست مستقیم RAG (بدون ایجنت)
-curl -X POST https://flash-agent.alisport1384.workers.dev/debug-rag \
-  -H "Content-Type: application/json" \
-  -d '{"query":"قوانین مرجوعی چیه؟"}'
-```
-
-> ⚠️ حتی در `wrangler dev` هم فراخوانی AI به سرور واقعی می‌ره و از سهمیه Neuron کم می‌کنه.
 
 ---
 
-## ۸. مرحله ۶: اتصال اپ تو
+## ۴. پنل تست وب
 
-اپ تو فقط به این آدرس درخواست می‌فرسته:
+**آدرس:** `https://flash-agent.alisport1384.workers.dev/panel`
 
-```javascript
-const res = await fetch("https://flash-agent.alisport1384.workers.dev/chat", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ message: "سوال کاربر" }),
-});
-const data = await res.json();
-console.log(data.answer);
-```
-
-**نکته امنیتی:** CORS روی Worker بازه (`*`). برای استفاده عمومی، یه کلید ساده به‌عنوان هدر `X-API-Key` اضافه کن و توی کد Worker چکش کن تا دیگران نتونن سهمیه رو بسوزونن.
+- **تب چت:** با تاریخچه ماندگار (localStorage)، toggle سطح برخورد، روی هر پیام ماوس ببر اکشن‌ها ظاهر می‌شه:
+  - پیام کاربر: `کپی` + `✏️ ویرایش` (ویرایش = حذف اون پیام و بعدی‌ها + ارسال نسخه جدید)
+  - پیام ایجنت: `کپی` + `↻ بازارسال` (تولید دوباره جواب)
+  - جواب‌های ایجنت بخش **«💭 تفکر مدل»** جمع‌شونده دارن و پیام‌های سطح مخالف نشانگر قرمز **«🔍 بررسی ادعا»**
+- **تب اسناد:** ذخیره سند در RAG
+- **تب ترجمه:** با انتخاب زبان مقصد
+- **تب تست RAG:** جستجوی مستقیم با نمایش امتیاز
 
 ---
 
-## ۹. سهمیه رایگان و محاسبه هزینه
+## ۵. دو سطح برخورد
 
-### سقف‌های رایگان
+| سطح | رفتار |
+|---|---|
+| **نرمال** | دستیار عادی — حافظه‌دار، ابزارمحور، پاسخ روان |
+| **🔍 مخالف** | منتقد سخت‌گیر: هیچ ادعایی (حتی از طرف کاربر) بدون شواهد رسمی پذیرفته نمی‌شه؛ رد با دلیل روان و بدون برچسب قالبی |
+
+- سطح با دکمه toggle انتخاب و در مرورگر ذخیره می‌شه و با هر درخواست `mode` به سرور می‌ره.
+- سرور بر اساس `mode` یکی از دو پرامپت سیستم (`SYSTEM_NORMAL` / `SYSTEM_SKEPTIC`) رو می‌فرسته.
+- پرامپت مخالف: راستی‌آزمایی با ابزارها قبل از رد/قبول، پذیرش ادعا با شواهد معتبر، قاعده زبانی منع کاراکترهای CJK.
+
+---
+
+## ۶. سیستم ابزارها
+
+مدل می‌تونه تا ۵ دور ابزار صدا بزنه:
+
+| ابزار | کار |
+|---|---|
+| `rag_search` | جستجو در اسناد ذخیره‌شده (Vectorize + bge-m3) |
+| `web_search` | جستجوی وب دو لایه‌ای (EdgeSearch سپس Tavily) |
+| `translate` | ترجمه با همون مدل |
+| `run_code` | محاسبه عبارت ریاضی تک‌خطی |
+
+### run_code — چرا محاسبه‌گر اختصاصی؟
+
+Cloudflare در زمان درخواست `eval` و `new Function` رو **کاملاً مسدود** می‌کنه (فلگ `allow_eval_during_startup` فقط برای لود اولیه ایزوله هست). پس به‌جای eval، یک **parser بازگشتی-نزولی** نوشته شده:
+
+- **پشتیبانی:** اعداد (لاتین/فارسی/عربی + جداکننده هزارگان)، `+ - * / % ** ^`، پرانتز، توابع `round, floor, ceil, abs, sqrt, pow, min, max, log, log10, exp, trunc, sign`، متدهای `toFixed, toPrecision`
+- **بدون:** متغیر، حلقه، دسترسی فایل/اینترنت (امنیت ذاتی — فقط ریاضیات)
+- خروجی عدد خام (بدون فرمت هزارگان) تا مدل عیناً کپی کنه
+
+**قانون طلایی پرامپت:** اعداد از متن کاربر کپی بشه، فرمول مطابق دقیق سوال (جمع کل ≠ خود درصد)، جواب عیناً از خروجی کد بیاد، واحد «میلیون/هزار» اول به واحد پایه تبدیل بشه.
+
+### جمع‌آوری تفکر (reasoning)
+
+مدل در هر مرحله فیلد `reasoning` داره؛ در `thinkParts` جمع و به‌عنوان `thinking` (سقف ۴۰۰۰ کاراکتر) برمی‌گرده. اگه جواب خالی برگردونه (بودجه توکن تمام شده)، **یک بار با ۹۰۰۰ توکن تلاش مجدد** می‌شه.
+
+### فیلتر زبانی
+
+جواب‌های چت از `stripCJK` عبور می‌کنن (حذف کاراکترهای چینی/ژاپنی/کره‌ای) — ترجمه مستثناست.
+
+---
+
+## ۷. جستجوی دو لایه‌ای
+
+```
+web_search
+   ├─ لایه ۱: EdgeSearch  GET {EDGE_URL}/api/v1/search?q=...
+   │     تایم‌اوت ۸ ثانیه · رایگان · ۶ نتیجه · پوشش عالی فارسی
+   │     │ خالی یا خطا
+   ├─ لایه ۲: Tavily  POST api.tavily.com/search
+   │     تایم‌اوت ۱۲ ثانیه · advanced + include_answer · ۲ کردیت
+   ▼
+خروجی: {source: edgesearch|tavily|none, answer?, results:[{title,url,content}]}
+```
+
+پرامپت: سوالات مرکب (مثلاً «هم به کیلو هم به شاخه») باید تکه‌تکه و با عبارت مستقل جستجو بشن؛ بدون تلاش جستجو حق «اطلاعات ندارم» نیست.
+
+---
+
+## ۸. سهمیه رایگان و هزینه
 
 | سرویس | سقف رایگان |
 |---|---|
 | Workers | ۱۰۰,۰۰۰ درخواست در روز |
-| Workers AI | ۱۰,۰۰۰ Neuron در روز (ریست نیمه‌شب UTC) |
-| Vectorize | ۳۰M queried dimension در ماه + ۵M stored dimension (~۴.۸M وکتور ۱۰۲۴بُعدی) |
-| Tavily | ۱,۰۰۰ کردیت در ماه |
+| Workers AI | ۱۰,۰۰۰ Neuron در روز (ریست ۰۰:۰۰ UTC) |
+| Vectorize | ۳۰M queried + ۵M stored dimension در ماه |
+| Tavily | ۱,۰۰۰ کردیت در ماه (فقط لایه ۲) |
+| EdgeSearch | نامحدود (خودی) |
 
-### قیمت مدل‌ها به Neuron
+**قیمت‌ها (Neuron برای هر M توکن):**
+- glm-4.7-flash: ورودی ۵,۵۰۰ · خروجی ۳۶,۴۰۰
+- bge-m3: ورودی ۱,۰۷۵
 
-| مدل | ورودی (هر M توکن) | خروجی (هر M توکن) |
-|---|---|---|
-| glm-4.7-flash | ۵,۵۰۰ Neuron | ۳۶,۴۰۰ Neuron |
-| bge-m3 (embedding) | ۱,۰۷۵ Neuron | — |
+چون reasoning هم توکن خروجی حساب می‌شه، هر چت پیچیده ۳۰–۶۰ Neuron می‌سوزونه → تقریباً **۲۰۰–۴۰۰ چت در روز** با پلن رایگان.
 
-**مثال واقعی:** یه سوال ساده (۱,۰۰۰ توکن ورودی + ۳۰۰ توکن خروجی) ≈ ۱۶ Neuron → حدود **۶۰۰ سوال ساده در روز** رایگان.
+---
 
-سوال پیچیده با RAG + چند دور ابزار: انتظار **۱۵۰ تا ۲۵۰ سوال پیچیده در روز**. وقتی سهمیه تموم بشه، درخواست‌ها تا ریست (نیمه‌شب UTC) خطا می‌دن.
+## ۹. محدودیت‌های مهم Cloudflare
+
+- **eval/new Function در زمان درخواست ممنوع** — راه‌حل: محاسبه‌گر اختصاصی (بالا)
+- **مدل‌های حذف‌شده:** `@cf/meta/llama-3.2-1b-instruct` و ... از ۲۰ نوامبر ۲۰۲۶ خطای 410 می‌دن — فقط مدل‌های فعلی کاتالوگ
+- **بدون آپلود GGUF/مدل دلخواه** — فقط کاتالوگ + LoRA (بتا)
+- **CPU رایگان:** ۱۰ms برای هر درخواست — حلقه‌های سنگین ممنوع
+- **۵۰ subrequest** برای هر درخواست (EdgeSearch + Tavily + ... حساب می‌شن)
+- بعد از دیپلوی **انتشار چند ثانیه‌ای** داره
 
 ---
 
@@ -535,13 +215,14 @@ console.log(data.answer);
 
 | مشکل | علت و راه‌حل |
 |---|---|
-| خطای 410 Gone | مدل قدیمی صدا زده شده. فقط `@cf/zai-org/glm-4.7-flash`. |
-| خطای Neuron تموم شده | سهمیه روزانه تموم شده. تا نیمه‌شب UTC صبر کن یا Paid بگیر. |
-| RAG جواب بی‌ربط می‌ده | مدل embedding سند و سوال یکی نیست (الان هر دو `bge-m3`) یا ابعاد ایندکس با مدل نمی‌خونه. با `/debug-rag` امتیازها رو چک کن — بالای ۳۵ صدی خوبه. |
-| جستجو کار نمی‌کنه | کلید Tavily با `wrangler secret put TAVILY_API_KEY` ست نشده یا بعد از ست کردن دوباره deploy نشده. |
-| ترجمه خالی برمی‌گرده | `max_tokens` کمه و reasoning توکن‌ها رو می‌خوره (الان ۲۰۰۰ هست). |
-| ترجمه لاتین برمی‌گرده | پرامپت سیستم باید «native script» رو بخواد (الان اضافه شده). |
-| `mkdir ENOTDIR` در wrangler | فایل `~/.config` جای پوشه هست. با `XDG_CONFIG_HOME=/home/user/.wrangler-config` حل شده. |
+| `(جواب خالی)` | reasoning بودجه توکن رو خورده — کد خودش با ۹۰۰۰ توکن retry می‌کنه؛ اگه بازم خالی اومد `max_tokens` رو بیشتر کن |
+| خطای `Code generation ... disallowed` | کد قدیمی با eval روی پلن قدیمی — باید نسخه فعلی (محاسبه‌گر parser) دیپلوی بشه |
+| عدد غلط در جواب | معمولاً مدل بدون `run_code` ذهنی حساب کرده — `codes` در خروجی `/chat` رو چک کن |
+| متن چینی در جواب | `stripCJK` باید حذفش کنه؛ اگه موند پرامپت رو چک کن |
+| RAG بی‌ربط | مدل embedding سند و سوال یکی نیست — هر دو باید `bge-m3` باشن؛ با `/debug-rag` امتیاز ببین (>۰.۳۵ خوبه) |
+| جستجو جواب نمیده | `/debug-search` ببین لایه ۱ خالیه یا نه؛ کلید Tavily ست شده؟ |
+| Neuron تموم شده | تا نیمه‌شب UTC صبر کن یا Workers Paid ($5) بگیر |
+| `mkdir ENOTDIR` در wrangler | فایل `~/.config` جای پوشه هست → `XDG_CONFIG_HOME=/home/user/.wrangler-config` |
 
 ---
 
@@ -549,12 +230,12 @@ console.log(data.answer);
 
 - مدل GLM-4.7-Flash: https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/
 - قیمت Workers AI: https://developers.cloudflare.com/workers-ai/platform/pricing/
-- مدل bge-m3: https://developers.cloudflare.com/workers-ai/models/bge-m3/
-- قیمت Vectorize: https://developers.cloudflare.com/vectorize/platform/pricing/
-- آموزش RAG: https://developers.cloudflare.com/vectorize/get-started/embeddings/
+- bge-m3: https://developers.cloudflare.com/workers-ai/models/bge-m3/
+- Vectorize: https://developers.cloudflare.com/vectorize/platform/pricing/
 - محدودیت‌ها: https://developers.cloudflare.com/workers/platform/limits/
 - Function Calling: https://developers.cloudflare.com/workers-ai/function-calling/
+- مسدود بودن eval: https://developers.cloudflare.com/workers/runtime-apis/javascript/limits/
 
 ---
 
-*بر اساس داکیومنت رسمی Cloudflare در دسامبر ۲۰۲۶. قیمت‌ها و سقف‌ها ممکنه تغییر کنن.*
+*بر اساس داکیومنت رسمی Cloudflare، دسامبر ۲۰۲۶. ریپو: github.com/alisport1384/AAICL*
