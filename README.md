@@ -20,7 +20,8 @@ Cloudflare Worker (رایگان — ۱۰۰K درخواست/روز)
    ├──► Workers AI: @cf/zai-org/glm-4.7-flash   ← مغز ایجنت + ترجمه
    ├──► Workers AI: @cf/baai/bge-m3             ← embedding چندزبانه (فارسی)
    ├──► Vectorize                                ← دیتابیس وکتوری RAG
-   └──► Tavily API                               ← جستجوی وب (۱۰۰۰ کردیت رایگان/ماه)
+   ├──► لایه ۱: EdgeSearch (جستجوی رایگان خودی)
+   └──► لایه ۲: Tavily (پشتیبان — ۱۰۰۰ کردیت رایگان/ماه)
 ```
 
 ## امکانات

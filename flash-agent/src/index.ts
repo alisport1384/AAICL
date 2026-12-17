@@ -103,8 +103,33 @@ async function runRagSearch(env: Env, query: string) {
   return hits;
 }
 
-// ---------- اجرای ابزار جستجوی وب (Tavily) ----------
-async function runWebSearch(env: Env, query: string) {
+// ---------- لایه ۱: EdgeSearch (جستجوی رایگان خودی) ----------
+const EDGE_SEARCH_URL =
+  "https://edgesearch-test-23568913.qwen-rag.workers.dev/api/v1/search";
+
+async function searchEdge(query: string): Promise<any[] | null> {
+  try {
+    const res = await fetch(
+      `${EDGE_SEARCH_URL}?q=${encodeURIComponent(query)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as any;
+    const results = (data.results ?? []).slice(0, 6).map((r: any) => ({
+      title: String(r.title ?? ""),
+      url: String(r.url ?? ""),
+      content: (Array.isArray(r.snippets) ? r.snippets : [])
+        .join("\n")
+        .slice(0, 500),
+    }));
+    return results.length ? results : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- لایه ۲: Tavily (پشتیبان) ----------
+async function searchTavily(env: Env, query: string) {
   const res = await fetch("https://api.tavily.com/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -115,6 +140,7 @@ async function runWebSearch(env: Env, query: string) {
       search_depth: "advanced", // کیفیت بالاتر = ۲ کردیت
       include_answer: "basic", // خلاصه جواب خود Tavily
     }),
+    signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) {
     return { error: `Tavily error: ${res.status}` };
@@ -128,6 +154,21 @@ async function runWebSearch(env: Env, query: string) {
       content: r.content,
     })),
   };
+}
+
+// ---------- اجرای ابزار جستجوی وب: لایه ۱ سپس لایه ۲ ----------
+async function runWebSearch(env: Env, query: string) {
+  // لایه ۱: EdgeSearch — رایگان و بدون سهمیه
+  const edge = await searchEdge(query);
+  if (edge) {
+    return { source: "edgesearch", answer: null, results: edge };
+  }
+  // لایه ۲: Tavily — پشتیبان وقتی لایه ۱ خالی/خطا داد
+  const tavily = await searchTavily(env, query);
+  if ((tavily as any).error) {
+    return { source: "none", ...tavily };
+  }
+  return { source: "tavily", ...tavily };
 }
 
 // ---------- اجرای ابزار ترجمه ----------
@@ -316,6 +357,13 @@ export default {
           "cache-control": "no-cache",
         },
       });
+    }
+
+    // --- debug: تست جستجوی دو لایه‌ای ---
+    if (url.pathname === "/debug-search" && request.method === "POST") {
+      const body = (await request.json()) as any;
+      const r = await runWebSearch(env, String(body.query ?? ""));
+      return Response.json(r, { headers: cors });
     }
 
     // --- debug: تست RAG بدون ایجنت ---
