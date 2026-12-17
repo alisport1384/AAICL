@@ -1,0 +1,96 @@
+name: exec-code
+
+# اجرای کامل برنامه مدل (حلقه، تابع، کلاس) در sandbox گیت‌هاب
+# توسط Worker با repository_dispatch فراخوانی می‌شه؛ نتیجه روی شاخه exec-results ذخیره می‌شه.
+on:
+  repository_dispatch:
+    types: [exec-code]
+
+permissions:
+  contents: write
+
+# جلوگیری از race هنگام push به شاخه نتایج
+concurrency:
+  group: exec-code
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: exec ${{ github.event.client_payload.run_id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run untrusted code
+        id: exec
+        env:
+          CODE: ${{ github.event.client_payload.code }}
+          LANG: ${{ github.event.client_payload.language }}
+        run: |
+          set +e
+          mkdir -p work
+          case "$LANG" in
+            python)
+              printf '%s' "$CODE" > work/main.py
+              timeout 25s python3 work/main.py > work/out.txt 2> work/err.txt
+              ec=$?
+              ;;
+            javascript)
+              printf '%s' "$CODE" > work/main.mjs
+              timeout 25s node work/main.mjs > work/out.txt 2> work/err.txt
+              ec=$?
+              ;;
+            bash)
+              printf '%s' "$CODE" > work/main.sh
+              timeout 25s bash work/main.sh > work/out.txt 2> work/err.txt
+              ec=$?
+              ;;
+            *)
+              echo "unsupported language: $LANG" > work/err.txt
+              ec=2
+              ;;
+          esac
+          echo "code=$ec" >> "$GITHUB_OUTPUT"
+          echo "exit=$ec out_bytes=$(wc -c < work/out.txt 2>/dev/null || echo 0)"
+
+      - name: Publish result
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.client_payload.run_id }}
+          EC: ${{ steps.exec.outputs.code }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path("work")
+          def rd(name, limit):
+              try:
+                  return (p / name).read_text(errors="replace")[:limit]
+              except Exception:
+                  return ""
+          ec = os.environ.get("EC", "")
+          result = {
+              "stdout": rd("out.txt", 20000),
+              "stderr": rd("err.txt", 4000),
+              "exit_code": int(ec) if ec.lstrip("-").isdigit() else -1,
+          }
+          pathlib.Path("result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+          PY
+          rm -rf pub
+          mkdir pub
+          cd pub
+          git init -q
+          git config user.name "exec-bot"
+          git config user.email "exec-bot@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin exec-results; then
+            git checkout -q -B exec-results FETCH_HEAD
+          else
+            git checkout -q -b exec-results
+          fi
+          mkdir -p results
+          cp ../result.json "results/${RUN_ID}.json"
+          ls -t results/*.json 2>/dev/null | tail -n +41 | xargs -r rm -f
+          git add -A results
+          git commit -q -m "result ${RUN_ID}"
+          git push -q origin exec-results
