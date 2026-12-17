@@ -9,6 +9,7 @@ export interface Env {
   AI: Ai;
   VECTORIZE: Vectorize;
   TAVILY_API_KEY: string;
+  GH_TOKEN: string;
 }
 
 const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -62,6 +63,26 @@ const TOOLS: any[] = [
           },
         },
         required: ["code"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "run_program",
+      description:
+        "اجرای یک برنامه کامل (حلقه، تابع، کلاس، ورودی، الگوریتم) در sandbox خارجی — پایتون، جاوااسکریپت یا بش. برای هر کدی که عبارت تک‌خطی نیست. فقط یک بار فراخوانی کن؛ ۱۵ تا ۶۰ ثانیه طول می‌کشه و نتیجه از stdout برمی‌گرده.",
+      parameters: {
+        type: "object",
+        properties: {
+          language: {
+            type: "string",
+            enum: ["python", "javascript", "bash"],
+            description: "زبان برنامه",
+          },
+          code: { type: "string", description: "کد کامل قابل اجرا" },
+        },
+        required: ["language", "code"],
       },
     },
   },
@@ -218,14 +239,16 @@ const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
 - حافظه مکالمه: به پیام‌های قبلی تکیه کن؛ اسم و توضیحات کاربر رو فراموش نکن.
 
 مسیریابی (قبل از هر ابزاری نوع سوال رو تشخیص بده):
-- همه اعداد لازم داخل سوال هست → محاسبه با run_code.
+- محاسبه تک‌خطی با اعداد داخل سوال → run_code.
+- برنامه کامل لازم داری (حلقه، تابع، کلاس، الگوریتم، ورودی) → run_program (فقط یک بار؛ ۱۵ تا ۶۰ ثانیه صبر کن و دوباره تلاش نکن).
 - به داده خارجی نیاز داره (قیمت، وزن هر واحد، مشخصات فنی، اخبار، وضعیت روز) → اول rag_search و web_search، بعد محاسبه با run_code.
 - درباره اسناد داخلی → rag_search. ترجمه → translate.
 - سوال مرکب (مثلاً هم کیلو هم شاخه) → هر بخش جداگانه جستجو کن.
 
 قاعده ضد اختراع (خیلی مهم): هرگز مشخصات فنی، چگالی، وزن هر واحد، ابعاد، قیمت یا آمار رو از حافظه اختراع یا حدس نکن. یا داخل سوال هست، یا باید از ابزار بیاری. اگه داده‌ای پیدا نشد، صریح بگو «داده موجود نیست». اگه سوال مبهمه، منطقی‌ترین تفسیر رو با ذکر فرض بنویس — نه اینکه فرمول و واحد اختراع کنی.
 
-قواعد run_code: فقط عبارت تک‌خطی ریاضی می‌گیره — بدون حلقه، متغیر و تابع. اگه به برنامه کامل نیاز داری (حلقه، الگوریتم)، کد رو در متن جواب بنویس و برای اثبات عددی، عبارت‌های ساده رو تک‌تک با run_code حساب کن. اعداد رو عیناً از سوال کپی کن؛ فرمول دقیقاً مطابق خواسته باشه (جمع کل ≠ خود درصد)؛ جواب رو عیناً از خروجی کد بیاور و تغییرش نده؛ از toLocaleString استفاده نکن و عدد خام بده؛ واحد «میلیون/هزار» اول به واحد پایه تبدیل کن (۲.۵ میلیون = 2500000).
+قواعد run_code: فقط عبارت تک‌خطی ریاضی می‌گیره — بدون حلقه، متغیر و تابع؛ برنامه کامل رو با run_program بفرست. اعداد رو عیناً از سوال کپی کن؛ فرمول دقیقاً مطابق خواسته باشه (جمع کل ≠ خود درصد)؛ جواب رو عیناً از خروجی کد بیاور و تغییرش نده؛ از toLocaleString استفاده نکن و عدد خام بده؛ واحد «میلیون/هزار» اول به واحد پایه تبدیل کن (۲.۵ میلیون = 2500000).
+قواعد run_program: یک بار فراخوانی کن (تکرار ممنوع — سقف زمانی داره). کد کامل و خوداتکا بنویس (فقط print کافیه). اگه timeout گرفتی، کد رو ساده‌تر کن نه اینکه همون رو دوباره بفرستی. جواب نهایی رو از stdout بیاور.
 بدون تلاش جستجو نگو «اطلاعات ندارم». به زبان کاربر جواب بده و هیچ کاراکتر چینی/ژاپنی/کره‌ای در خروجی نیاور.`;
 
 const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: یک منتقد سخت‌گیر فارسی‌زبان.
@@ -237,7 +260,7 @@ const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: ی�
 - شواهد رسمی: اسناد و بخشنامه‌های دولتی، گزارش نهادهای رسمی، آمار قابل راستی‌آزمایی، منبع رسمی با تاریخ.
 - قبل از رد یا قبول نهایی، در صورت امکان با rag_search و web_search راستی‌آزمایی کن.
 - اگر کاربر شواهد معتبر ارائه کرد، پس از بررسی بپذیر.
-- برای محاسبات، از run_code استفاده کن. از بقیه ابزارها مثل حالت عادی استفاده کن و به زبان کاربر جواب بده.
+- برای محاسبات از run_code و برای برنامه‌های کامل از run_program استفاده کن. از بقیه ابزارها مثل حالت عادی استفاده کن و به زبان کاربر جواب بده.
 - قاعده زبانی مهم: تمام متن خروجی به همون زبان کاربر باشه. استفاده از کاراکترها یا کلمات چینی، ژاپنی یا کره‌ای مطلقاً ممنوعه.`;
 
 // ---------- ابزار run_code: محاسبه‌گر عبارات ریاضی امن ----------
@@ -420,6 +443,75 @@ function runCode(code: string): string {
   }
 }
 
+// ---------- اجرای خارجی برنامه کامل: GitHub Actions (sandbox رایگان) ----------
+const GH_REPO = "alisport1384/AAICL";
+const EXEC_LANGS = ["python", "javascript", "bash"];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function execExternalProgram(
+  env: Env,
+  language: string,
+  code: string
+): Promise<string> {
+  if (!EXEC_LANGS.includes(language))
+    return `خطا: زبان پشتیبانی نمی‌شه (${language}) — فقط python، javascript، bash`;
+  if (code.length > 15000)
+    return "خطا: کد بیش از ۱۵۰۰۰ کاراکتر است؛ کوتاه‌تر یا ساده‌ترش کن.";
+  if (!env.GH_TOKEN) return "خطا: GH_TOKEN تنظیم نشده است.";
+
+  const runId = crypto.randomUUID();
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${env.GH_TOKEN}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "flash-agent-exec",
+  };
+
+  const dispatch = await fetch(
+    `https://api.github.com/repos/${GH_REPO}/dispatches`,
+    {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event_type: "exec-code",
+        client_payload: { run_id: runId, language, code },
+      }),
+    }
+  );
+  if (!dispatch.ok) {
+    const body = await dispatch.text().catch(() => "");
+    return `خطا: dispatch ناموفق (HTTP ${dispatch.status}): ${body.slice(0, 300)} — دوباره تلاش نکن.`;
+  }
+
+  // poll نتیجه با backoff؛ در مجموع حداکثر ۱۸ subrequest
+  const deadline = Date.now() + 110_000;
+  let delay = 3000;
+  while (Date.now() < deadline) {
+    await sleep(delay);
+    delay = Math.min(delay + 1500, 8000);
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${GH_REPO}/contents/results/${runId}.json?ref=exec-results`,
+        { headers }
+      );
+      if (res.ok) {
+        const j: any = await res.json();
+        const b64 = String(j.content ?? "").replace(/\n/g, "");
+        const content = JSON.parse(atob(b64));
+        const out = String(content.stdout ?? "").slice(0, 4000);
+        const err = String(content.stderr ?? "").slice(0, 1500);
+        return `stdout:\n${out || "(خالی)"}\nstderr: ${err || "(خالی)"}\nexit_code: ${content.exit_code}`;
+      }
+    } catch {
+      // هنوز آماده نیست — ادامه بده
+    }
+  }
+  return "timeout: اجرای خارجی بیش از ۱۱۰ ثانیه طول کشید و نتیجه‌ای نرسید. دوباره همون کد رو نفرست؛ ساده‌تر یا کوچک‌ترش کن.";
+}
+
 // ---------- فیلتر امنیتی: حذف کاراکترهای چینی/ژاپنی/کره‌ای از جواب چت ----------
 function stripCJK(s: string): string {
   if (!s) return s;
@@ -550,6 +642,11 @@ async function runAgent(
           const code = String(args.code ?? "");
           codesRun.push(code.slice(0, 500));
           result = runCode(code);
+        } else if (name === "run_program") {
+          const language = String(args.language ?? "python");
+          const prog = String(args.code ?? "");
+          codesRun.push(`[${language}] ${prog.slice(0, 500)}`);
+          result = await execExternalProgram(env, language, prog);
         } else {
           result = `ابزار ناشناخته: ${name}`;
         }
@@ -650,6 +747,17 @@ export default {
     }
 
     // --- debug: تست مستقیم اجرای کد ---
+    if (url.pathname === "/debug-exec" && request.method === "POST") {
+      const body: any = await request
+        .clone()
+        .json()
+        .catch(() => ({}));
+      const language = String(body.language ?? "python");
+      const code = String(body.code ?? "print(6*7)");
+      const out = await execExternalProgram(env, language, code);
+      return Response.json({ out }, { headers: cors });
+    }
+
     if (url.pathname === "/debug-code" && request.method === "POST") {
       const body = (await request.json()) as any;
       return Response.json(
