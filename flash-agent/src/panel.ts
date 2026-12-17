@@ -64,6 +64,9 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .chatrow { display: flex; gap: 8px; margin-top: 14px; }
   .chatrow input { flex: 1; }
   .chatrow button { margin-top: 0; }
+  .chathdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: #94a3b8; }
+  .linkbtn { background: none; border: none; color: #f87171; cursor: pointer; font-size: 12px; font-family: inherit; }
+  .linkbtn:hover { text-decoration: underline; }
   .empty { text-align: center; color: #64748b; font-size: 13px; padding: 30px 0; }
   .hit { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; }
   .hit b { color: #38bdf8; }
@@ -89,12 +92,16 @@ export const PANEL_HTML = `<!DOCTYPE html>
 
   <!-- چت -->
   <section class="card active" id="tab-chat">
+    <div class="chathdr">
+      <span id="hist-info">تاریخچه: جدید</span>
+      <button class="linkbtn" onclick="clearHistory()">🗑 پاک کردن تاریخچه</button>
+    </div>
     <div id="msgs"><div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div></div>
     <div class="chatrow">
       <input id="chat-in" type="text" placeholder="مثلاً: قوانین مرجوعی چیه؟" onkeydown="if(event.key==='Enter')sendChat()">
       <button class="btn" id="chat-btn" onclick="sendChat()">ارسال</button>
     </div>
-    <div class="hint">ایجنت خودش تصمیم می‌گیره از RAG، جستجوی وب یا ترجمه استفاده کنه (حداکثر ۵ دور ابزار).</div>
+    <div class="hint">تاریخچه مکالمه در مرورگر ذخیره می‌شه و بعد از باز کردن دوباره پنل هم باقی می‌مونه. ایجنت خودش تصمیم می‌گیره از RAG، جستجوی وب یا ترجمه استفاده کنه (حداکثر ۵ دور ابزار).</div>
   </section>
 
   <!-- اسناد -->
@@ -183,6 +190,35 @@ async function post(path, body, btn, busyTxt) {
   }
 }
 
+// ---------- تاریخچه مکالمه (ذخیره در مرورگر) ----------
+var history = [];
+try { history = JSON.parse(localStorage.getItem("flash_history") || "[]"); } catch (e) { history = []; }
+
+function saveHistory() {
+  try { localStorage.setItem("flash_history", JSON.stringify(history.slice(-40))); } catch (e) {}
+  updateHistInfo();
+}
+function updateHistInfo() {
+  var el = $("hist-info");
+  if (el) el.textContent = history.length ? ("تاریخچه: " + history.length + " پیام ذخیره شده") : "تاریخچه: جدید";
+}
+function clearHistory() {
+  history = [];
+  try { localStorage.removeItem("flash_history"); } catch (e) {}
+  $("msgs").innerHTML = '<div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div>';
+  updateHistInfo();
+}
+function loadHistory() {
+  updateHistInfo();
+  if (!history.length) return;
+  var box = $("msgs");
+  box.innerHTML = "";
+  history.forEach(function (m) {
+    addMsg(m.role === "user" ? "user" : "bot", m.content);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
 // ---------- چت ----------
 function addMsg(cls, text, tools) {
   var box = $("msgs");
@@ -217,8 +253,9 @@ async function sendChat() {
   var btn = $("chat-btn");
   btn.disabled = true;
   try {
-    var j = await post("/chat", { message: text }, btn, "ارسال...");
-    pending.textContent = j.answer || "(جواب خالی)";
+    var j = await post("/chat", { message: text, history: history.slice(-16) }, btn, "ارسال...");
+    var answer = j.answer || "(جواب خالی)";
+    pending.textContent = answer;
     if (j.tools && j.tools.length) {
       var tw = document.createElement("div");
       tw.className = "tools";
@@ -230,6 +267,9 @@ async function sendChat() {
       });
       pending.appendChild(tw);
     }
+    history.push({ role: "user", content: text });
+    history.push({ role: "assistant", content: answer });
+    saveHistory();
   } catch (e) {
     pending.textContent = "❌ " + e.message;
     pending.classList.add("err");
@@ -291,6 +331,9 @@ async function debugRag() {
     out.innerHTML = '<span class="err">❌ ' + esc(e.message) + '</span>';
   }
 }
+
+// بارگذاری تاریخچه هنگام باز شدن پنل
+loadHistory();
 </script>
 </body>
 </html>`;

@@ -111,19 +111,23 @@ async function runWebSearch(env: Env, query: string) {
     body: JSON.stringify({
       api_key: env.TAVILY_API_KEY,
       query,
-      max_results: 5,
-      search_depth: "basic", // basic = ۱ کردیت
+      max_results: 6,
+      search_depth: "advanced", // کیفیت بالاتر = ۲ کردیت
+      include_answer: "basic", // خلاصه جواب خود Tavily
     }),
   });
   if (!res.ok) {
     return { error: `Tavily error: ${res.status}` };
   }
   const data = (await res.json()) as any;
-  return (data.results ?? []).map((r: any) => ({
-    title: r.title,
-    url: r.url,
-    content: r.content,
-  }));
+  return {
+    answer: data.answer ?? null,
+    results: (data.results ?? []).map((r: any) => ({
+      title: r.title,
+      url: r.url,
+      content: r.content,
+    })),
+  };
 }
 
 // ---------- اجرای ابزار ترجمه ----------
@@ -149,21 +153,38 @@ async function runTranslate(env: Env, text: string, targetLang: string) {
   );
 }
 
+// ---------- پاک‌سازی تاریخچه مکالمه از کلاینت ----------
+function sanitizeHistory(raw: any): any[] {
+  if (!Array.isArray(raw)) return [];
+  const out: any[] = [];
+  for (const m of raw.slice(-16)) {
+    if (!m || (m.role !== "user" && m.role !== "assistant")) continue;
+    const content = String(m.content ?? "").slice(0, 2000);
+    if (content) out.push({ role: m.role, content });
+  }
+  return out;
+}
+
 // ---------- لوپ اصلی ایجنت ----------
 async function runAgent(
   env: Env,
-  userMessage: string
+  userMessage: string,
+  history: any[] = []
 ): Promise<{ answer: string; tools: string[] }> {
   const toolsUsed: string[] = [];
   const messages: any[] = [
     {
       role: "system",
       content: `تو یک دستیار هوشمند فارسی هستی.
+- حافظه مکالمه: به پیام‌های قبلی (تاریخچه) تکیه کن؛ اسم، ترجیحات و توضیحاتی که کاربر قبلاً داده رو فراموش نکن و بهش استناد کن.
 - اگه سوال درباره اسناد داخلی بود، از rag_search استفاده کن.
-- اگه اطلاعات به‌روز لازم بود، از web_search استفاده کن.
+- اگه اطلاعات به‌روز لازم بود (قیمت، اخبار، وضعیت بازار و...)، از web_search استفاده کن.
+- سوالات مرکب: اگه سوال چند بخش داره (مثلاً "هم قیمت به کیلو هم به شاخه")، برای هر بخش جداگانه و با عبارت مستقل جستجو کن و در نهایت همه بخش‌ها رو پاسخ بده. می‌تونی چند بار web_search صدا بزنی.
+- هیچوقت بدون تلاش برای جستجو نگو "اطلاعات ندارم"؛ اول حداقل یکی‌دو جستجوی مرتبط بزن.
 - اگه کاربر خواست ترجمه کنه، از translate استفاده کن.
 - همیشه به زبان کاربر جواب بده.`,
     },
+    ...history,
     { role: "user", content: userMessage },
   ];
 
@@ -270,8 +291,8 @@ export default {
       );
     }
 
-    // --- ۲) چت با ایجنت ---
-    // POST /chat  { "message": "سوال تو" }
+    // --- ۲) چت با ایجنت (با تاریخچه مکالمه) ---
+    // POST /chat  { "message": "سوال تو", "history": [...] }
     if (url.pathname === "/chat" && request.method === "POST") {
       const body = (await request.json()) as any;
       const message = String(body.message ?? "");
@@ -281,7 +302,8 @@ export default {
           { status: 400, headers: cors }
         );
 
-      const { answer, tools } = await runAgent(env, message);
+      const history = sanitizeHistory(body.history);
+      const { answer, tools } = await runAgent(env, message, history);
       return Response.json({ answer, tools }, { headers: cors });
     }
 
