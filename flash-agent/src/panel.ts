@@ -70,6 +70,13 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .tool-pill { background: #0ea5e9; color: #fff; font-size: 11px; padding: 2px 9px; border-radius: 999px; }
   .mode-badge { display: inline-block; background: #dc2626; color: #fff; font-size: 10px; padding: 1px 8px; border-radius: 999px; margin-bottom: 5px; }
+  .think {
+    background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+    padding: 6px 12px; margin-bottom: 6px; font-size: 12px; color: #94a3b8; max-width: 100%;
+  }
+  .think summary { cursor: pointer; color: #7dd3fc; user-select: none; }
+  .think[open] summary { margin-bottom: 6px; }
+  .think-body { white-space: pre-wrap; word-break: break-word; line-height: 1.8; max-height: 240px; overflow-y: auto; }
   .actions { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; margin-top: 3px; }
   .msg-wrap:hover .actions { opacity: 1; }
   .actbtn {
@@ -299,6 +306,20 @@ function appendEntry(m, i) {
     wrap.appendChild(mb);
   }
 
+  // بخش تفکر مدل (جمع‌شونده)
+  if (m.role === "assistant" && m.thinking) {
+    var det = document.createElement("details");
+    det.className = "think";
+    var sum = document.createElement("summary");
+    sum.textContent = "💭 تفکر مدل";
+    var tbody = document.createElement("div");
+    tbody.className = "think-body";
+    tbody.textContent = String(m.thinking);
+    det.appendChild(sum);
+    det.appendChild(tbody);
+    wrap.appendChild(det);
+  }
+
   var bubble = document.createElement("div");
   bubble.className = "msg";
   bubble.textContent = String(m.content);
@@ -427,7 +448,13 @@ async function sendText(text) {
     var hist = chatLog.slice(0, chatLog.length - 1).slice(-16);
     var j = await post("/chat", { message: text, history: hist, mode: mode }, btn, "ارسال...");
     var answer = j.answer || "(جواب خالی)";
-    chatLog.push({ role: "assistant", content: answer, tools: j.tools || [], mode: j.mode || mode });
+    chatLog.push({
+      role: "assistant",
+      content: answer,
+      tools: j.tools || [],
+      mode: j.mode || mode,
+      thinking: j.thinking || ""
+    });
     saveHistory();
     renderMsgs();
   } catch (e) {

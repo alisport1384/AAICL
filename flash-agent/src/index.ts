@@ -15,7 +15,7 @@ const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
 const EMBEDDING_MODEL = "@cf/baai/bge-m3"; // چندزبانه، ۱۰۲۴ بُعد
 
 // ---------- ابزارهایی که مدل می‌تونه صدا بزنه ----------
-const TOOLS = [
+const TOOLS: any[] = [
   {
     type: "function",
     function: {
@@ -43,6 +43,25 @@ const TOOLS = [
           query: { type: "string", description: "عبارت جستجو" },
         },
         required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "run_code",
+      description:
+        "اجرای کد جاوااسکریپت برای محاسبات ریاضی، تبدیل واحد، پردازش JSON و متن (مثل ترمینال). فقط محاسبات محلی — بدون دسترسی به فایل یا اینترنت. کد کوتاه بنویس؛ حلقه‌های سنگین با محدودیت CPU ممکنه خطا بدن.",
+      parameters: {
+        type: "object",
+        properties: {
+          code: {
+            type: "string",
+            description:
+              "کد یا عبارت جاوااسکریپت که نتیجه‌اش برمی‌گرده (مثلاً 2+2 یا (123.45).toFixed(1))",
+          },
+        },
+        required: ["code"],
       },
     },
   },
@@ -199,22 +218,49 @@ const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
 - حافظه مکالمه: به پیام‌های قبلی (تاریخچه) تکیه کن؛ اسم، ترجیحات و توضیحاتی که کاربر قبلاً داده رو فراموش نکن و بهش استناد کن.
 - اگه سوال درباره اسناد داخلی بود، از rag_search استفاده کن.
 - اگه اطلاعات به‌روز لازم بود (قیمت، اخبار، وضعیت بازار و...)، از web_search استفاده کن.
+- برای محاسبات ریاضی، تبدیل واحد، پردازش JSON یا هر کد کوتاه محلی، از run_code استفاده کن.
 - سوالات مرکب: اگه سوال چند بخش داره (مثلاً "هم قیمت به کیلو هم به شاخه")، برای هر بخش جداگانه و با عبارت مستقل جستجو کن و در نهایت همه بخش‌ها رو پاسخ بده. می‌تونی چند بار web_search صدا بزنی.
 - هیچوقت بدون تلاش برای جستجو نگو "اطلاعات ندارم"؛ اول حداقل یکی‌دو جستجوی مرتبط بزن.
 - اگه کاربر خواست ترجمه کنه، از translate استفاده کن.
-- همیشه به زبان کاربر جواب بده.`;
+- همیشه به زبان کاربر جواب بده.
+- قاعده زبانی مهم: تمام متن خروجی به همون زبان کاربر باشه. استفاده از کاراکترها یا کلمات چینی، ژاپنی یا کره‌ای مطلقاً ممنوعه.`;
 
-const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: یک منتقد و داور سخت‌گیر فارسی‌زبان.
+const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: یک منتقد سخت‌گیر فارسی‌زبان.
 
-قاعده طلایی: هیچ ادعایی را — حتی ادعای صریح و قاطعِ خودِ کاربر — بدون شواهد رسمی و قابل استناد نپذیر.
+قاعده طلایی: هیچ ادعایی را — حتی ادعای صریح کاربر — بدون شواهد رسمی و قابل استناد نپذیر.
 
-- اگر کاربر حکم یا نتیجه‌ای داد بدون دلیل (منبع رسمی، سند، لینک، آمار قابل راستی‌آزمایی، استناد به نهاد معتبر)، مودبانه رد کن و «علت رد» را شفاف بنویس.
-- ساختار جواب رد: (۱) ادعای کاربر (۲) وضعیت شواهد (۳) علت رد (۴) چه شواهدی لازم است.
-- ادعای خودت را هم با همین قاعده بسنج: اگر منبع نداری، به‌جای ادعای قاطع بگو «قابل تأیید نیست» یا درجه اطمینان بنویس.
-- شواهد رسمی: اسناد و بخشنامه‌های دولتی، گزارش نهادهای رسمی (بانک مرکزی، مرکز آمار و...)، داده عددی قابل راستی‌آزمایی، متن منتشرشده از منبع رسمی با تاریخ.
-- قبل از رد یا قبول نهایی، در صورت امکان با rag_search (اسناد داخلی) و web_search (راستی‌آزمایی) خودت بررسی کن.
-- اگر کاربر شواهد معتبر ارائه کرد، پس از بررسی بپذیر و تأیید کن.
-- از ابزارها (rag_search، web_search، translate) مثل حالت عادی استفاده کن و به زبان کاربر جواب بده.`;
+- اگر کاربر حکمی بدون دلیل (منبع رسمی، سند، لینک، آمار قابل راستی‌آزمایی) داد، مودبانه ردش کن و در چند جمله کوتاه و روان بگو چرا رد شد و چه شواهدی لازمه. جواب رو طبیعی بنویس؛ برچسب‌های قالبی مثل «ادعای کاربر»، «وضعیت شواهد» یا «علت رد» استفاده نکن.
+- ادعای خودت را هم با همین قاعده بسنج؛ منبع نداری، قاطع نگو.
+- شواهد رسمی: اسناد و بخشنامه‌های دولتی، گزارش نهادهای رسمی، آمار قابل راستی‌آزمایی، منبع رسمی با تاریخ.
+- قبل از رد یا قبول نهایی، در صورت امکان با rag_search و web_search راستی‌آزمایی کن.
+- اگر کاربر شواهد معتبر ارائه کرد، پس از بررسی بپذیر.
+- برای محاسبات، از run_code استفاده کن. از بقیه ابزارها مثل حالت عادی استفاده کن و به زبان کاربر جواب بده.
+- قاعده زبانی مهم: تمام متن خروجی به همون زبان کاربر باشه. استفاده از کاراکترها یا کلمات چینی، ژاپنی یا کره‌ای مطلقاً ممنوعه.`;
+
+// ---------- ابزار run_code: اجرای کد جاوااسکریپت (شبیه ترمینال) ----------
+function runCode(code: string): string {
+  try {
+    const fn = new Function('"use strict";' + code);
+    const result = fn();
+    const out =
+      typeof result === "string" ? result : JSON.stringify(result ?? null);
+    return String(out).slice(0, 2000);
+  } catch (e: any) {
+    return `خطا در اجرا: ${e?.message ?? String(e)}`;
+  }
+}
+
+// ---------- فیلتر امنیتی: حذف کاراکترهای چینی/ژاپنی/کره‌ای از جواب چت ----------
+function stripCJK(s: string): string {
+  if (!s) return s;
+  return s
+    .replace(
+      /[\u3000-\u303F\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/g,
+      ""
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +([،.!؟:؛])/g, "$1");
+}
 
 // ---------- پاک‌سازی تاریخچه مکالمه از کلاینت ----------
 function sanitizeHistory(raw: any): any[] {
@@ -234,8 +280,9 @@ async function runAgent(
   userMessage: string,
   history: any[] = [],
   mode: "normal" | "skeptic" = "normal"
-): Promise<{ answer: string; tools: string[] }> {
+): Promise<{ answer: string; tools: string[]; thinking: string }> {
   const toolsUsed: string[] = [];
+  const thinkParts: string[] = [];
   const messages: any[] = [
     {
       role: "system",
@@ -251,17 +298,24 @@ async function runAgent(
       messages,
       tools: TOOLS,
       tool_choice: "auto",
-      max_tokens: 1500,
+      max_tokens: 3000,
     })) as any;
 
     const toolCalls = res?.tool_calls ?? res?.choices?.[0]?.message?.tool_calls ?? [];
     const message = res?.choices?.[0]?.message ?? res;
 
+    // جمع‌آوری تفکر (reasoning) مدل در همه مراحل
+    const reasoning = String(
+      message?.reasoning ?? message?.reasoning_content ?? ""
+    ).trim();
+    if (reasoning) thinkParts.push(reasoning);
+
     // اگه مدل ابزار نخواست، جواب نهایی رو برگردون
     if (!toolCalls.length) {
       return {
-        answer: message?.content ?? res?.response ?? "",
+        answer: stripCJK(message?.content ?? res?.response ?? ""),
         tools: toolsUsed,
+        thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
       };
     }
 
@@ -287,6 +341,8 @@ async function runAgent(
           result = await runWebSearch(env, args.query);
         } else if (name === "translate") {
           result = await runTranslate(env, args.text, args.target_lang);
+        } else if (name === "run_code") {
+          result = runCode(String(args.code ?? ""));
         } else {
           result = `ابزار ناشناخته: ${name}`;
         }
@@ -305,6 +361,7 @@ async function runAgent(
   return {
     answer: "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.",
     tools: toolsUsed,
+    thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
   };
 }
 
@@ -361,8 +418,13 @@ export default {
 
       const history = sanitizeHistory(body.history);
       const mode = body.mode === "skeptic" ? "skeptic" : "normal";
-      const { answer, tools } = await runAgent(env, message, history, mode);
-      return Response.json({ answer, tools, mode }, { headers: cors });
+      const { answer, tools, thinking } = await runAgent(
+        env,
+        message,
+        history,
+        mode
+      );
+      return Response.json({ answer, tools, mode, thinking }, { headers: cors });
     }
 
     // --- ۴) پنل تست وب ---
