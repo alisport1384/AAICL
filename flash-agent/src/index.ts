@@ -1,0 +1,299 @@
+// ============================================================
+// ایجنت Flash روی Cloudflare
+// چت + RAG + جستجوی وب + ترجمه + تولز
+// ============================================================
+
+export interface Env {
+  AI: Ai;
+  VECTORIZE: Vectorize;
+  TAVILY_API_KEY: string;
+}
+
+const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
+const EMBEDDING_MODEL = "@cf/baai/bge-m3"; // چندزبانه، ۱۰۲۴ بُعد
+
+// ---------- ابزارهایی که مدل می‌تونه صدا بزنه ----------
+const TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "rag_search",
+      description:
+        "جستجو در اسناد داخلی (دانش خودت). وقتی سوال درباره اطلاعات داخلی، محصول، قوانین یا اسناد توئه، از این استفاده کن.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "سوال برای جستجو در اسناد" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_search",
+      description:
+        "جستجوی وب برای اطلاعات به‌روز (اخبار، قیمت، رویدادهای جدید).",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "عبارت جستجو" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "translate",
+      description: "ترجمه متن به زبان مقصد.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "متن برای ترجمه" },
+          target_lang: {
+            type: "string",
+            description: "زبان مقصد مثل fa, en, ar, tr",
+          },
+        },
+        required: ["text", "target_lang"],
+      },
+    },
+  },
+];
+
+// ---------- تکه‌تکه کردن متن برای RAG ----------
+function chunkText(text: string, maxChars = 800): string[] {
+  const paragraphs = text.split(/\n+/);
+  const chunks: string[] = [];
+  let current = "";
+  for (const p of paragraphs) {
+    if ((current + p).length > maxChars && current) {
+      chunks.push(current.trim());
+      current = p;
+    } else {
+      current += (current ? "\n" : "") + p;
+    }
+  }
+  if (current.trim()) chunks.push(current.trim());
+  return chunks;
+}
+
+// ---------- اجرای ابزار RAG ----------
+async function runRagSearch(env: Env, query: string) {
+  const emb = (await env.AI.run(EMBEDDING_MODEL, {
+    text: [query],
+  })) as any;
+  const queryVector = emb.data[0];
+  const result = await env.VECTORIZE.query(queryVector, {
+    topK: 5,
+    returnMetadata: "all",
+  });
+  const hits = result.matches
+    .filter((m) => m.score > 0.35)
+    .map((m) => ({
+      text: String((m.metadata as any)?.text ?? ""),
+      source: String((m.metadata as any)?.source ?? ""),
+      score: m.score,
+    }));
+  return hits;
+}
+
+// ---------- اجرای ابزار جستجوی وب (Tavily) ----------
+async function runWebSearch(env: Env, query: string) {
+  const res = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      api_key: env.TAVILY_API_KEY,
+      query,
+      max_results: 5,
+      search_depth: "basic", // basic = ۱ کردیت
+    }),
+  });
+  if (!res.ok) {
+    return { error: `Tavily error: ${res.status}` };
+  }
+  const data = (await res.json()) as any;
+  return (data.results ?? []).map((r: any) => ({
+    title: r.title,
+    url: r.url,
+    content: r.content,
+  }));
+}
+
+// ---------- اجرای ابزار ترجمه ----------
+async function runTranslate(env: Env, text: string, targetLang: string) {
+  const res = (await env.AI.run(LLM_MODEL, {
+    messages: [
+      {
+        role: "system",
+        content:
+          "You are a professional translator. Translate accurately and keep formatting. Always write the translation in the native script/alphabet of the target language (e.g. Persian for fa, Arabic for ar, Cyrillic for ru). Never transliterate into Latin letters.",
+      },
+      {
+        role: "user",
+        content: `Translate to language code "${targetLang}":\n\n${text}`,
+      },
+    ],
+    max_tokens: 2000,
+  })) as any;
+  return (
+    res?.choices?.[0]?.message?.content ??
+    res?.response ??
+    ""
+  );
+}
+
+// ---------- لوپ اصلی ایجنت ----------
+async function runAgent(env: Env, userMessage: string) {
+  const messages: any[] = [
+    {
+      role: "system",
+      content: `تو یک دستیار هوشمند فارسی هستی.
+- اگه سوال درباره اسناد داخلی بود، از rag_search استفاده کن.
+- اگه اطلاعات به‌روز لازم بود، از web_search استفاده کن.
+- اگه کاربر خواست ترجمه کنه، از translate استفاده کن.
+- همیشه به زبان کاربر جواب بده.`,
+    },
+    { role: "user", content: userMessage },
+  ];
+
+  // حداکثر ۵ دور ابزار تا از لوپ بی‌نهایت جلوگیری بشه
+  for (let step = 0; step < 5; step++) {
+    const res = (await env.AI.run(LLM_MODEL, {
+      messages,
+      tools: TOOLS,
+      tool_choice: "auto",
+      max_tokens: 1500,
+    })) as any;
+
+    const toolCalls = res?.tool_calls ?? res?.choices?.[0]?.message?.tool_calls ?? [];
+    const message = res?.choices?.[0]?.message ?? res;
+
+    // اگه مدل ابزار نخواست، جواب نهایی رو برگردون
+    if (!toolCalls.length) {
+      return message?.content ?? res?.response ?? "";
+    }
+
+    // پیام دستیار رو به تاریخچه اضافه کن
+    messages.push({
+      role: "assistant",
+      content: message?.content ?? null,
+      tool_calls: toolCalls,
+    });
+
+    // هر ابزار رو اجرا کن و نتیجه رو برگردون
+    for (const call of toolCalls) {
+      const name = call.name ?? call.function?.name;
+      const rawArgs = call.arguments ?? call.function?.arguments ?? {};
+      const args = typeof rawArgs === "string" ? JSON.parse(rawArgs) : rawArgs;
+      let result: any = "";
+
+      try {
+        if (name === "rag_search") {
+          result = await runRagSearch(env, args.query);
+        } else if (name === "web_search") {
+          result = await runWebSearch(env, args.query);
+        } else if (name === "translate") {
+          result = await runTranslate(env, args.text, args.target_lang);
+        } else {
+          result = `ابزار ناشناخته: ${name}`;
+        }
+      } catch (e: any) {
+        result = `خطا در اجرای ${name}: ${e?.message ?? e}`;
+      }
+
+      messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: typeof result === "string" ? result : JSON.stringify(result),
+      });
+    }
+  }
+
+  return "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.";
+}
+
+// ---------- روت‌های Worker ----------
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    };
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: cors });
+    }
+
+    // --- ۱) اضافه کردن سند به RAG ---
+    // POST /ingest  { "text": "...", "source": "نام سند" }
+    if (url.pathname === "/ingest" && request.method === "POST") {
+      const body = (await request.json()) as any;
+      const text = String(body.text ?? "");
+      const source = String(body.source ?? "doc");
+      if (!text)
+        return Response.json(
+          { error: "text خالیه" },
+          { status: 400, headers: cors }
+        );
+
+      const chunks = chunkText(text);
+      const emb = (await env.AI.run(EMBEDDING_MODEL, { text: chunks })) as any;
+      const vectors = chunks.map((c, i) => ({
+        id: `${source}-${Date.now()}-${i}`,
+        values: emb.data[i],
+        metadata: { text: c, source },
+      }));
+      await env.VECTORIZE.upsert(vectors);
+      return Response.json(
+        { ok: true, inserted: vectors.length },
+        { headers: cors }
+      );
+    }
+
+    // --- ۲) چت با ایجنت ---
+    // POST /chat  { "message": "سوال تو" }
+    if (url.pathname === "/chat" && request.method === "POST") {
+      const body = (await request.json()) as any;
+      const message = String(body.message ?? "");
+      if (!message)
+        return Response.json(
+          { error: "message خالیه" },
+          { status: 400, headers: cors }
+        );
+
+      const answer = await runAgent(env, message);
+      return Response.json({ answer }, { headers: cors });
+    }
+
+    // --- debug: تست RAG بدون ایجنت ---
+    if (url.pathname === "/debug-rag" && request.method === "POST") {
+      const body = (await request.json()) as any;
+      const hits = await runRagSearch(env, String(body.query ?? ""));
+      return Response.json({ hits }, { headers: cors });
+    }
+
+    // --- ۳) ترجمه مستقیم (بدون ایجنت) ---
+    // POST /translate  { "text": "...", "target_lang": "fa" }
+    if (url.pathname === "/translate" && request.method === "POST") {
+      const body = (await request.json()) as any;
+      const out = await runTranslate(
+        env,
+        String(body.text ?? ""),
+        String(body.target_lang ?? "fa")
+      );
+      return Response.json({ translation: out }, { headers: cors });
+    }
+
+    return Response.json(
+      { ok: true, endpoints: ["/ingest", "/chat", "/translate"] },
+      { headers: cors }
+    );
+  },
+} satisfies ExportedHandler<Env>;

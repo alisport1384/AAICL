@@ -1,1 +1,72 @@
 # AAICL
+
+ایجنت هوش مصنوعی رایگان روی Cloudflare Workers — فقط وقتی سوال میاد اجرا می‌شه.
+
+## چی داخل این ریپو هست
+
+| مسیر | توضیح |
+|---|---|
+| [`flash-agent/`](./flash-agent/) | کد کامل Worker: چت + RAG + جستجوی وب + ترجمه + Function Calling |
+| [`docs/cloudflare-flash-agent-guide.md`](./docs/cloudflare-flash-agent-guide.md) | راهنمای کامل مرحله‌به‌مرحله (فارسی) |
+
+## معماری
+
+```
+اپ / کاربر
+   │
+   ▼
+Cloudflare Worker (رایگان — ۱۰۰K درخواست/روز)
+   │
+   ├──► Workers AI: @cf/zai-org/glm-4.7-flash   ← مغز ایجنت + ترجمه
+   ├──► Workers AI: @cf/baai/bge-m3             ← embedding چندزبانه (فارسی)
+   ├──► Vectorize                                ← دیتابیس وکتوری RAG
+   └──► Tavily API                               ← جستجوی وب (۱۰۰۰ کردیت رایگان/ماه)
+```
+
+## امکانات
+
+- **چت با Function Calling** — مدل خودش تصمیم می‌گیره کدوم ابزار رو صدا بزنه (حداکثر ۵ دور)
+- **RAG** — سند بده، ازش بپرس؛ جواب از خود سند استخراج می‌شه
+- **جستجوی وب** — اطلاعات به‌روز با Tavily
+- **ترجمه** — به ۱۰۰+ زبان با خط بومی
+- **کاملاً scale-to-zero** — بدون ترافیک = بدون هزینه
+
+## استقرار سریع
+
+```bash
+cd flash-agent
+npm install
+
+# متغیرهای محیطی (توکن Cloudflare)
+export CLOUDFLARE_API_TOKEN=...
+export CLOUDFLARE_ACCOUNT_ID=...
+
+# ایندکس RAG (فقط یک بار)
+npx wrangler vectorize create flash-docs --dimensions=1024 --metric=cosine
+
+# کلید جستجو
+npx wrangler secret put TAVILY_API_KEY
+
+# دیپلوی
+npx wrangler deploy
+```
+
+## اندپوینت‌ها
+
+| متد | مسیر | بدنه | توضیح |
+|---|---|---|---|
+| POST | `/chat` | `{"message": "..."}` | چت با ایجنت (RAG + جستجو + ترجمه) |
+| POST | `/ingest` | `{"text": "...", "source": "..."}` | ذخیره سند در RAG |
+| POST | `/translate` | `{"text": "...", "target_lang": "fa"}` | ترجمه مستقیم |
+| POST | `/debug-rag` | `{"query": "..."}` | تست جستجوی وکتوری بدون ایجنت |
+
+## سهمیه رایگان
+
+- **Workers:** ۱۰۰,۰۰۰ درخواست در روز
+- **Workers AI:** ۱۰,۰۰۰ Neuron در روز (~۶۰۰ چت ساده یا ~۱۵۰ چت پیچیده با RAG)
+- **Vectorize:** ۵M وکتور ذخیره + ۳۰M جستجو در ماه
+- **Tavily:** ۱,۰۰۰ جستجو در ماه
+
+---
+
+راهنمای کامل: [docs/cloudflare-flash-agent-guide.md](./docs/cloudflare-flash-agent-guide.md)

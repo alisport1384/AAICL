@@ -1,0 +1,15 @@
+node_modules/
+.wrangler/
+.wrangler-config/
+.npm/
+*.log
+
+# secrets — never commit
+.cf_token
+.gh_token
+.env
+.env.*
+*.key
+
+# uploads with tokens
+uploads/

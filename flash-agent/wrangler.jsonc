@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flash-agent",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "ai": {
+    "binding": "AI"
+  },
+  "vectorize": [
+    {
+      "binding": "VECTORIZE",
+      "index_name": "flash-docs"
+    }
+  ]
+}
