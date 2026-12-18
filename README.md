@@ -40,7 +40,7 @@ Cloudflare Worker (رایگان — ۱۰۰K درخواست/روز)
 
 **https://flash-agent.alisport1384.workers.dev/panel**
 
-پنل فارسی‌زبان با ۶ تب: چت، ساخت تصویر، اسناد (RAG)، ترجمه، تست جستجوی وکتوری و وضعیت اتصال سرویس‌ها. چت سه حالت پاسخ دارد: نرمال، بررسی ادعا و مطیع. در تب چت می‌توان JPG، PNG یا WebP تا ۳ MiB را همراه پرسش برای تحلیل به Moondream 3.1 فرستاد؛ تب ساخت تصویر با FLUX.1 Schnell از پرامپت تصویر می‌سازد و امکان پیش‌نمایش و دانلود می‌دهد. پنل بدون وابستگی خارجی، مستقیم روی Worker سرو می‌شود.
+پنل فارسی‌زبان با ۷ تب: چت، ساخت تصویر، اسناد (RAG)، ترجمه، تست جستجوی وکتوری، دریافت API و وضعیت اتصال سرویس‌ها. چت سه حالت پاسخ دارد: نرمال، بررسی ادعا و مطیع. در تب چت می‌توان JPG، PNG یا WebP تا ۳ MiB را همراه پرسش برای تحلیل به Moondream 3.1 فرستاد؛ تب ساخت تصویر با FLUX.1 Schnell از پرامپت تصویر می‌سازد و امکان پیش‌نمایش و دانلود می‌دهد. تب «دریافت API» آدرس endpoint، کلید(های) API و نمونه `curl` آماده برای همه امکانات را با دکمه کپی نشان می‌دهد. پنل بدون وابستگی خارجی، مستقیم روی Worker سرو می‌شود.
 
 ## استقرار سریع
 
@@ -58,8 +58,15 @@ npx wrangler vectorize create flash-docs --dimensions=1024 --metric=cosine
 # کلید جستجو
 npx wrangler secret put TAVILY_API_KEY
 
+# رمز پنل و کلید API (مقدارها را در repository ثبت نکنید)
+npx wrangler secret put PANEL_PASSWORD
+npx wrangler secret put APP_API_KEY
+
 # دیپلوی
 npx wrangler deploy
+
+# تست‌های امنیتی (قبل از دیپلوی)
+npm run test:security
 ```
 
 ## اندپوینت‌ها
@@ -67,11 +74,19 @@ npx wrangler deploy
 | متد | مسیر | بدنه | توضیح |
 |---|---|---|---|
 | POST | `/chat` | `{"message": "..."}` | چت با ایجنت (RAG + جستجو + ترجمه) |
+| POST | `API_PATH` | `{"message": "..."}` | چت از مسیر طولانی (در `src/config.ts`)؛ نیازمند کلید API |
 | POST | `/analyze-image` | `{"question": "...", "image": "data:image/png;base64,..."}` | تحلیل تصویر فقط از مبدأ همان پنل؛ JPG/PNG/WebP، حداکثر ۳ MiB |
 | POST | `/generate-image` | `{"prompt": "..."}` | ساخت تصویر برای پنل تست با FLUX.1 Schnell؛ پرامپت تا ۲٬۰۴۸ نویسه |
 | POST | `/ingest` | `{"text": "...", "source": "..."}` | ذخیره سند در RAG |
 | POST | `/translate` | `{"text": "...", "target_lang": "fa"}` | ترجمه مستقیم |
 | POST | `/debug-rag` | `{"query": "..."}` | تست جستجوی وکتوری بدون ایجنت |
+| POST | `/debug-search` | `{"query": "..."}` | تست جستجوی دو لایه‌ای (EdgeSearch → Tavily) |
+| POST | `/debug-code` | `{"code": "..."}` | تست محاسبه‌گر ریاضی |
+| POST | `/debug-exec` | `{"language": "python", "code": "..."}` | تست اجرای برنامه در sandbox |
+| GET | `/connection-status` | — | وضعیت اتصال سرویس‌ها |
+| GET | `/panel` | — | پنل تست وب (نیازمند ورود با `PANEL_PASSWORD`) |
+
+**احراز هویت اندپوینت‌ها:** هر درخواست به اندپوینت‌های عملیاتی بالا می‌تواند به‌جای نشست پنل، با هدر `X-API-Key: <کلید>` یا `Authorization: Bearer <کلید>` و یکی از secret های `APP_API_KEY` / `APP_API_KEY_PRIMARY` / `APP_API_KEY_SECONDARY` ارسال شود. جزئیات کامل در [راهنما — بخش امنیت پنل و دسترسی API](./docs/cloudflare-flash-agent-guide.md).
 
 ## سهمیه رایگان
 

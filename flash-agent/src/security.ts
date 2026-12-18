@@ -8,6 +8,8 @@ const encoder = new TextEncoder();
 export interface SecurityEnv {
   PANEL_PASSWORD?: string;
   APP_API_KEY?: string;
+  APP_API_KEY_PRIMARY?: string;
+  APP_API_KEY_SECONDARY?: string;
 }
 
 function base64Url(buffer: ArrayBuffer): string {
@@ -104,13 +106,20 @@ export function apiKeyForPath(path: string, env: SecurityEnv): string | null {
   return null;
 }
 
-export function hasValidApiKey(request: Request, path: string, env: SecurityEnv): boolean {
-  const expected = apiKeyForPath(path, env);
-  if (!expected) return false;
+export function hasApiKey(request: Request, env: SecurityEnv): boolean {
+  const candidates = [env.APP_API_KEY, env.APP_API_KEY_PRIMARY, env.APP_API_KEY_SECONDARY].filter(
+    (value): value is string => Boolean(value),
+  );
+  if (candidates.length === 0) return false;
   const authorization = request.headers.get("Authorization") || "";
   const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   const supplied = request.headers.get("X-API-Key") || bearer;
-  return safeEqual(supplied, expected);
+  return candidates.some((expected) => safeEqual(supplied, expected));
+}
+
+export function hasValidApiKey(request: Request, path: string, env: SecurityEnv): boolean {
+  if (path !== API_PATH) return false;
+  return hasApiKey(request, env);
 }
 
 export function isPanelApiCall(request: Request): boolean {

@@ -4,6 +4,7 @@ import {
   PANEL_CLIENT_SCRIPT,
   PANEL_LOGIN_HTML,
   createPanelSession,
+  hasApiKey,
   hasValidApiKey,
   panelSessionFromRequest,
   validPanelPassword,
@@ -63,5 +64,37 @@ test("panel HTML contains no password or Cloudflare model identifier", () => {
   assert.equal(PANEL_CLIENT_SCRIPT.includes("@cf/"), false);
   assert.equal(PANEL_HTML.includes("@cf/"), false);
   assert.equal(PANEL_HTML.includes("__PANEL_SESSION_JSON__"), true);
+  assert.equal(PANEL_HTML.includes("__API_INFO_JSON__"), true);
   assert.equal(PANEL_CLIENT_SCRIPT.includes("X-Panel-Session"), true);
+});
+
+test("every inline script embedded in PANEL_HTML parses", () => {
+  const scripts = Array.from(PANEL_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g), (match) => match[1]);
+  assert.ok(scripts.length >= 3, `expected at least 3 inline scripts, got ${scripts.length}`);
+  for (const script of scripts) {
+    new Function(script);
+  }
+});
+
+test("API key authorizes every path while the long path stays key-only", () => {
+  const keyRequest = new Request("https://example.test/translate", {
+    method: "POST",
+    headers: { "X-API-Key": "test-api-key" },
+  });
+  const bearerRequest = new Request("https://example.test/generate-image", {
+    method: "POST",
+    headers: { Authorization: "Bearer test-api-key" },
+  });
+  assert.equal(hasApiKey(keyRequest, env), true);
+  assert.equal(hasApiKey(bearerRequest, env), true);
+  assert.equal(hasApiKey(new Request("https://example.test/translate"), env), false);
+  assert.equal(hasApiKey(keyRequest, { PANEL_PASSWORD: "x" }), false);
+  assert.equal(hasValidApiKey(keyRequest, "/translate", env), false);
+  assert.equal(hasValidApiKey(keyRequest, API_PATH, env), true);
+  assert.equal(hasApiKey(keyRequest, { APP_API_KEY_PRIMARY: "test-api-key" }), true);
+  assert.equal(
+    hasValidApiKey(keyRequest, API_PATH, { APP_API_KEY_SECONDARY: "test-api-key" }),
+    true,
+  );
+  assert.equal(hasApiKey(keyRequest, {}), false);
 });

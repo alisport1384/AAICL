@@ -2,7 +2,7 @@
 
 > **مدل:** `@cf/zai-org/glm-4.7-flash` — سریع، چندزبانه، Function Calling، Reasoning، کانتکست ۱۳۱,۰۷۲ توکن
 > **embedding:** `@cf/baai/bge-m3` — چندزبانه (فارسی/انگلیسی/عربی...)، ۱۰۲۴ بُعد
-> **تاریخ آخرین به‌روزرسانی:** ۱۷ دسامبر ۲۰۲۶
+> **تاریخ آخرین به‌روزرسانی:** ۱۸ دسامبر ۲۰۲۶
 
 ---
 
@@ -25,6 +25,7 @@
 | اجرای برنامه کامل `run_program` | ✅ sandbox رایگان GitHub Actions |
 | ترجمه با خط بومی | ✅ |
 | کد + مستند در گیتهابت | ✅ github.com/alisport1384/AAICL |
+| تب «دریافت API» در پنل | ✅ نمایش endpoint و کلیدها + نمونه curl برای همه امکانات |
 
 ---
 
@@ -40,7 +41,8 @@
 8. [سهمیه رایگان و هزینه](#8-سهمیه-رایگان-و-هزینه)
 9. [محدودیت‌های مهم Cloudflare](#9-محدودیتهای-مهم-cloudflare)
 10. [رفع اشکال](#10-رفع-اشکال)
-11. [منابع](#11-منابع)
+11. [امنیت پنل و دسترسی API](#11-امنیت-پنل-و-دسترسی-api)
+12. [منابع](#12-منابع)
 
 ---
 
@@ -85,9 +87,15 @@ npx wrangler secret put TAVILY_API_KEY
 npx wrangler secret put PANEL_PASSWORD
 npx wrangler secret put APP_API_KEY
 
+# اختیاری — کلیدهای موازی برای چرخش (هر کدام به‌تنهایی معتبرند)
+npx wrangler secret put APP_API_KEY_PRIMARY
+npx wrangler secret put APP_API_KEY_SECONDARY
+
 # دیپلوی
 npx wrangler deploy
 ```
+
+**تست‌ها (قبل از هر دیپلوی):** `npm run test:security` — اعتبارسنجی رمز و session، اعتبارسنجی کلید API روی مسیرهای مختلف، و پارس شدن تمام اسکریپت‌های درون‌خطی پنل (جلوگیری از از کار افتادن کل رابط با یک خطای سینتکس).
 
 **نکته:** بعد از هر دیپلوی چند ثانیه طول می‌کشه نسخه جدید همه‌جا برسه — بلافاصله تست نکن.
 
@@ -110,6 +118,8 @@ npx wrangler deploy
 | POST | `/debug-search` | `{query}` | تست جستجوی دو لایه‌ای (کدوم لایه جواب داد) |
 | POST | `/debug-code` | `{code}` | تست مستقیم محاسبه‌گر ریاضی |
 | POST | `/debug-exec` | `{language, code}` | تست مستقیم اجرای خارجی برنامه |
+
+**احراز هویت:** اندپوینت‌های عملیاتی بالا (`/chat`، `/ingest`، `/translate`، `/analyze-image`، `/generate-image`، `/connection-status`، `/debug-*` و `API_PATH`) علاوه بر نشست پنل، با کلید API هم پذیرفته می‌شوند — هدر `X-API-Key: <کلید>` یا `Authorization: Bearer <کلید>` و هر کدام از secret های `APP_API_KEY`، `APP_API_KEY_PRIMARY`، `APP_API_KEY_SECONDARY`. بدون نشست یا کلید معتبر: `401`. صفحه `/panel` و ورود/خروج فقط با نشست پنل کار می‌کنند.
 
 **نمونه `/chat` با تاریخچه:**
 ```bash
@@ -138,6 +148,7 @@ curl -X POST .../chat -H "Content-Type: application/json" -d '{
 - **تب اسناد:** ذخیره سند در RAG
 - **تب ترجمه:** با انتخاب زبان مقصد
 - **تب تست RAG:** جستجوی مستقیم با نمایش امتیاز
+- **تب دریافت API:** آدرس کامل endpoint چت (مسیر بلند)، کلید(های) API فعال (`APP_API_KEY` و در صورت تعریف `APP_API_KEY_PRIMARY` / `APP_API_KEY_SECONDARY`) و نمونه `curl` آماده برای هر امکان — چت (هر دو مسیر)، ترجمه، ذخیره سند، جستجوی وکتوری و وب، محاسبه، اجرای برنامه، ساخت و تحلیل تصویر، وضعیت اتصال — همراه دکمه کپی. کلیدها فقط برای کاربر واردشده نمایش داده می‌شوند و در هیچ پاسخ عمومی‌ای برنمی‌گردند.
 - **تب وضعیت اتصال:** فقط وضعیت Worker، مدل‌های چت و embedding، Vectorize، EdgeSearch، Tavily و GitHub را نشان می‌دهد؛ هیچ توکنی نمایش داده یا تغییر داده نمی‌شود. بررسی‌ها سمت Worker تا ۶۰ ثانیه cache می‌شوند. اعتبار GitHub API بررسی می‌شود اما Workflow اجرا نمی‌شود؛ بررسی Tavily از `/usage` کردیت جستجو مصرف نمی‌کند (خود API بررسی Tavily محدودیت نرخ دارد). بررسی Workers AI شامل فراخوانی‌های بسیار کوچک برای مدل چت و embedding است.
 
 ---
@@ -274,9 +285,13 @@ web_search
 ## ۱۱. امنیت پنل و دسترسی API
 
 - secret `PANEL_PASSWORD` برای ورود به پنل استفاده می‌شود. `/panel` و عملیات مربوط به پنل بدون session امضاشده پاسخ `401` می‌دهند.
-- مسیر `/chat` مخصوص پنل احراز هویت‌شده است. کلاینت API باید از `API_PATH` تعریف‌شده در `src/config.ts` استفاده کند.
-- `API_PATH` یک endpoint طولانی برای چت است و `APP_API_KEY` secret مربوط به آن است. درخواست می‌تواند با `Authorization: Bearer <APP_API_KEY>` یا header `X-API-Key` ارسال شود.
-- توکن حساب Cloudflare هرگز در کلاینت یا repository قرار نمی‌گیرد. مقادیر `PANEL_PASSWORD` و `APP_API_KEY` نیز در code و مستندات ثبت نمی‌شوند.
+- `/chat` مسیر پنل است و با نشست پنل یا کلید API پذیرفته می‌شود؛ کلاینت‌های API می‌توانند از همان `/chat` یا `API_PATH` (تعریف‌شده در `src/config.ts`) استفاده کنند.
+- `API_PATH` یک endpoint طولانی برای چت است. کلید API با هدر `Authorization: Bearer <کلید>` یا `X-API-Key: <کلید>` ارسال می‌شود و روی **تمام اندپوینت‌های عملیاتی** معتبر است: `/chat`، `/ingest`، `/translate`، `/analyze-image`، `/generate-image`، `/connection-status`، `/debug-rag`، `/debug-search`، `/debug-code`، `/debug-exec` و `API_PATH`.
+- سه secret از خانواده کلید API پشتیبانی می‌شود و **هر کدام به‌تنهایی** معتبر است: `APP_API_KEY`، `APP_API_KEY_PRIMARY`، `APP_API_KEY_SECONDARY`. تب «دریافت API» در پنل، همهٔ کلیدهای تعریف‌شده را همراه نمونه `curl` نشان می‌دهد.
+- `/analyze-image` و `/generate-image` برای مرورگر به هدر `Origin` همان مبدأ محدودند؛ درخواستی که کلید API معتبر دارد از این محدودیت مستثنی است (کلاینت خارجی نیازی به `Origin` ندارد).
+- بدون نشست یا کلید معتبر، پاسخ `401` است. مقادیر `PANEL_PASSWORD` و کلیدهای API در code، مستندات و repository ثبت نمی‌شوند و فقط به‌صورت secret نگهداری می‌شوند.
+- توکن حساب Cloudflare هرگز در کلاینت یا repository قرار نمی‌گیرد.
+- **تست‌ها:** `npm run test:security` — شامل اعتبارسنجی رمز و session، اعتبارسنجی کلید API (مسیر کوتاه/بلند، Bearer و X-API-Key، کلیدهای موازی) و پارس شدن تمام اسکریپت‌های درون‌خطی پنل.
 - مقدار `LLM_MODEL` در `src/index.ts` تنظیم مدل چت است؛ برای تغییر مدل، همین constant به‌روز می‌شود و نام مدل در پنل نمایش داده نمی‌شود.
 
 ---

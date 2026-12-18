@@ -169,6 +169,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
     <button data-tab="docs">📚 اسناد (RAG)</button>
     <button data-tab="translate">🌐 ترجمه</button>
     <button data-tab="rag">🔍 تست جستجوی وکتوری</button>
+    <button data-tab="api">🔑 دریافت API</button>
     <button data-tab="status">🔌 وضعیت اتصال</button>
   </nav>
 
@@ -268,6 +269,17 @@ export const PANEL_HTML = `<!DOCTYPE html>
     <div class="hint">امتیاز بالای ۰.۳۵ یعنی مرتبط. این تست مستقیم به مدل embedding وصله.</div>
   </section>
 
+  <!-- دریافت API -->
+  <section class="card" id="tab-api">
+    <label>آدرس endpoint چت (مسیر بلند)</label>
+    <input id="api-url" type="text" readonly onclick="this.select()">
+    <label>کلید(های) API — با هر کدام از این‌ها به تمام امکانات همین سرویس دسترسی دارید</label>
+    <div id="api-keys"></div>
+    <div class="hint">در هر درخواست یکی از هدرهای <b>X-API-Key: ‹کلید›</b> یا <b>Authorization: Bearer ‹کلید›</b> را بفرستید. رمز پنل فقط برای ورود به همین پنل است و کلید API برای اپ و کلاینت‌های خارجی.</div>
+    <label>مثال استفاده از هر امکان</label>
+    <div id="api-examples"><div class="empty">در حال بارگذاری...</div></div>
+  </section>
+
   <!-- وضعیت اتصال، فقط خواندنی و بدون ورودی توکن -->
   <section class="card" id="tab-status">
     <div class="conn-toolbar">
@@ -288,6 +300,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
 <script>
 var BASE = "";
 var COLAB_PUBLIC_READY = __COLAB_PUBLIC_READY_JSON__;
+var API_INFO = __API_INFO_JSON__;
 
 function $(id) { return document.getElementById(id); }
 
@@ -991,9 +1004,66 @@ async function checkConnections() {
   }
 }
 
+// ---------- بخش دریافت API ----------
+function renderApiInfo() {
+  var urlInput = document.getElementById("api-url");
+  var keyBox = document.getElementById("api-keys");
+  var list = document.getElementById("api-examples");
+  if (!urlInput || !keyBox || !list) return;
+  var info = typeof API_INFO !== "undefined" && API_INFO ? API_INFO : null;
+  var keys = info && info.keys ? info.keys : [];
+  if (!info || keys.length === 0) {
+    urlInput.value = "کلید API روی این سرویس تنظیم نشده است.";
+    keyBox.innerHTML = '<div class="result err">هیچ secret از خانواده APP_API_KEY روی این سرویس ست نشده است.</div>';
+    list.innerHTML = "";
+    return;
+  }
+  var origin = info.origin || location.origin;
+  urlInput.value = origin + info.path;
+  var keyHtml = "";
+  keys.forEach(function (k, i) {
+    keyHtml += '<label style="margin-top:4px">' + esc(k.label) + '</label>' +
+      '<input id="api-key-' + i + '" type="text" readonly onclick="this.select()">' +
+      '<button class="actbtn" style="opacity:1;margin-bottom:6px" onclick="copyText(this.previousElementSibling.value, this)">کپی ' + esc(k.label) + '</button>';
+  });
+  keyBox.innerHTML = keyHtml;
+  keys.forEach(function (k, i) {
+    var el = document.getElementById("api-key-" + i);
+    if (el) el.value = k.value;
+  });
+  var mainKey = keys[0].value;
+  var examples = [
+    ["چت — endpoint اصلی (مسیر بلند)", "POST", info.path, '{"message":"سلام"}'],
+    ["چت — مسیر کوتاه", "POST", "/chat", '{"message":"سلام","mode":"normal"}'],
+    ["ترجمه", "POST", "/translate", '{"text":"hello","target_lang":"fa"}'],
+    ["ذخیره سند در RAG", "POST", "/ingest", '{"text":"متن سند...","source":"doc"}'],
+    ["جستجوی وکتوری", "POST", "/debug-rag", '{"query":"..."}'],
+    ["جستجوی وب دو لایه‌ای", "POST", "/debug-search", '{"query":"..."}'],
+    ["محاسبه ریاضی", "POST", "/debug-code", '{"code":"2+2"}'],
+    ["اجرای برنامه کامل (sandbox)", "POST", "/debug-exec", '{"language":"python","code":"print(1)"}'],
+    ["ساخت تصویر", "POST", "/generate-image", '{"prompt":"..."}'],
+    ["تحلیل تصویر", "POST", "/analyze-image", '{"question":"چیست؟","image":"data:image/png;base64,..."}'],
+    ["وضعیت اتصال سرویس‌ها", "GET", "/connection-status", null]
+  ];
+  var html = "";
+  examples.forEach(function (ex) {
+    var method = ex[1];
+    var target = origin + ex[2];
+    var cmd = "curl -X " + method + " '" + target + "' -H 'X-API-Key: " + mainKey + "'";
+    if (method === "POST") {
+      cmd += " -H 'Content-Type: application/json'" + (ex[3] ? " -d '" + ex[3] + "'" : "");
+    }
+    html += '<div class="hit"><b>' + esc(ex[0]) + '</b>' +
+      '<div class="result" style="margin-top:6px">' + esc(cmd) + '</div>' +
+      '<button class="actbtn" style="opacity:1;margin-top:4px" onclick="copyText(this.previousElementSibling.textContent, this)">کپی</button></div>';
+  });
+  list.innerHTML = html;
+}
+
 // راه‌اندازی اولیه
 setMode(mode);
 renderMsgs();
+renderApiInfo();
 </script>
 <script>window.__AAICL_PANEL_SESSION__ = __PANEL_SESSION_JSON__;</script>
 <script>${PANEL_CLIENT_SCRIPT}</script>

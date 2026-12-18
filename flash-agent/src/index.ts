@@ -10,6 +10,7 @@ import {
   PANEL_LOGIN_HTML,
   clearedPanelSessionCookie,
   createPanelSession,
+  hasApiKey,
   hasValidApiKey,
   isPanelApiCall,
   panelSessionCookie,
@@ -996,7 +997,9 @@ export default {
     }
 
     const panelSession = await panelSessionFromRequest(request, env);
-    if (isPanelApiCall(request) && !panelSession) {
+    const apiKeyAuthorized = hasApiKey(request, env);
+    const authorized = Boolean(panelSession) || apiKeyAuthorized;
+    if (isPanelApiCall(request) && !authorized) {
       return securityError("برای استفاده از پنل وارد شوید.", 401, cors);
     }
 
@@ -1016,7 +1019,7 @@ export default {
       "/debug-rag",
       "/translate",
     ]);
-    if (panelOnlyPaths.has(url.pathname) && !panelSession) {
+    if (panelOnlyPaths.has(url.pathname) && !authorized) {
       return securityError("برای دسترسی به این عملیات وارد پنل شوید.", 401, cors);
     }
 
@@ -1058,7 +1061,7 @@ export default {
     if (url.pathname === "/analyze-image" && request.method === "POST") {
       const respond = (payload: unknown, status = 200) =>
         Response.json(payload, { status, headers: { "cache-control": "no-store" } });
-      if (request.headers.get("Origin") !== url.origin) {
+      if (request.headers.get("Origin") !== url.origin && !apiKeyAuthorized) {
         return respond({ error: "درخواست باید از همان مبدأ پنل ارسال شود." }, 403);
       }
       const body = (await request.json().catch(() => null)) as any;
@@ -1110,7 +1113,7 @@ export default {
     if (url.pathname === "/generate-image" && request.method === "POST") {
       const respond = (payload: unknown, status = 200) =>
         Response.json(payload, { status, headers: { "cache-control": "no-store" } });
-      if (request.headers.get("Origin") !== url.origin) {
+      if (request.headers.get("Origin") !== url.origin && !apiKeyAuthorized) {
         return respond({ error: "درخواست باید از همان مبدأ پنل ارسال شود." }, 403);
       }
       const body = (await request.json().catch(() => null)) as any;
@@ -1201,7 +1204,19 @@ export default {
           "__COLAB_PUBLIC_READY_JSON__",
           JSON.stringify(Boolean(env.COLAB_STORE)),
         )
-        .replace("__PANEL_SESSION_JSON__", JSON.stringify(panelSession));
+        .replace("__PANEL_SESSION_JSON__", JSON.stringify(panelSession))
+        .replace(
+          "__API_INFO_JSON__",
+          JSON.stringify({
+            path: API_PATH,
+            origin: url.origin,
+            keys: [
+              env.APP_API_KEY ? { label: "APP_API_KEY", value: env.APP_API_KEY } : null,
+              env.APP_API_KEY_PRIMARY ? { label: "PRIMARY", value: env.APP_API_KEY_PRIMARY } : null,
+              env.APP_API_KEY_SECONDARY ? { label: "SECONDARY", value: env.APP_API_KEY_SECONDARY } : null,
+            ].filter(Boolean),
+          }),
+        );
       return new Response(panelHtml, {
         headers: {
           ...cors,
