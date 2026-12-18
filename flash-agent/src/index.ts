@@ -3,6 +3,7 @@
 // چت + RAG + جستجوی وب + ترجمه + تولز
 // ============================================================
 
+import { createColabNotebook, isPublicColabPath, readPublicColabNotebook, type ColabNotebookLink, type ColabStorageMode } from "./colab";
 import { PANEL_HTML } from "./panel";
 
 export interface Env {
@@ -10,6 +11,8 @@ export interface Env {
   VECTORIZE: Vectorize;
   TAVILY_API_KEY: string;
   GH_TOKEN: string;
+  COLAB_STORE?: KVNamespace;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
 }
 
 const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -106,6 +109,34 @@ const TOOLS: any[] = [
           },
         },
         required: ["text", "target_lang"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_colab_notebook",
+      description: "وقتی کاربر صریحاً می‌خواهد چیزی را با Google Colab بسازد، کد بنویسد، ویدیو تولید کند یا مدل آموزش دهد، یک Jupyter notebook معتبر بساز. این ابزار فقط فایل notebook و لینک آمادهٔ بازشدن در Colab می‌سازد؛ هرگز کد را اجرا نمی‌کند. سلول‌های راهنما و Python را کامل و خودکفا بساز. رمز، API token یا دادهٔ خصوصی را داخل notebook قرار نده؛ اگر credential لازم است از getpass یا Colab Secrets استفاده کن. تا حد امکان از مدل‌ها و کتابخانه‌های رایگان استفاده کن و محدودیت GPU رایگان را در توضیحات بگو.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "عنوان کوتاه notebook" },
+          cells: {
+            type: "array",
+            minItems: 1,
+            maxItems: 60,
+            items: {
+              type: "object",
+              properties: {
+                cell_type: { type: "string", enum: ["markdown", "code"] },
+                source: { type: "string", description: "محتوای سلول؛ برای code فقط کد Python" },
+              },
+              required: ["cell_type", "source"],
+            },
+            description: "سلول‌های مرتب‌شدهٔ notebook؛ حداقل یک سلول code لازم است.",
+          },
+        },
+        required: ["title", "cells"],
       },
     },
   },
@@ -248,6 +279,7 @@ const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
 - برنامه کامل لازم داری (حلقه، تابع، کلاس، الگوریتم، ورودی) → run_program (فقط یک بار؛ ۱۵ تا ۶۰ ثانیه صبر کن و دوباره تلاش نکن).
 - به داده خارجی نیاز داره (قیمت، وزن هر واحد، مشخصات فنی، اخبار، وضعیت روز) → اول rag_search و web_search، بعد محاسبه با run_code.
 - درباره اسناد داخلی → rag_search. ترجمه → translate.
+- فقط در حالت «مطیع»، وقتی کاربر صریحاً ساخت کد/ویدیو/آموزش مدل را در Colab می‌خواهد و ابزار create_colab_notebook فعال است، به‌جای اجرای run_program با آن ابزار notebook بساز؛ آن ابزار اجرا نمی‌کند.
 - سوال مرکب (مثلاً هم کیلو هم شاخه) → هر بخش جداگانه جستجو کن.
 
 قاعده ضد اختراع (خیلی مهم): هرگز مشخصات فنی، چگالی، وزن هر واحد، ابعاد، قیمت یا آمار رو از حافظه اختراع یا حدس نکن. یا داخل سوال هست، یا باید از ابزار بیاری. اگه داده‌ای پیدا نشد، صریح بگو «داده موجود نیست». اگه سوال مبهمه، منطقی‌ترین تفسیر رو با ذکر فرض بنویس — نه اینکه فرمول و واحد اختراع کنی.
@@ -687,21 +719,46 @@ function sanitizeHistory(raw: any): any[] {
   return out;
 }
 
+function isExplicitColabRequest(text: string): boolean {
+  const normalized = text.toLowerCase();
+  return ["colab", "کلب", "کولب", "کولاب", "ipynb"].some((term) => normalized.includes(term));
+}
+
+function colabStorageMismatch(text: string, storage: ColabStorageMode): string | null {
+  const normalized = text.toLowerCase();
+  if (!isExplicitColabRequest(text)) return "برای ساخت لینک باید در خود پیام هم صریحاً Colab را درخواست کنید.";
+  const asksDrive = ["google drive", "گوگل درایو", "درایو", "حساب گوگل", "حسابم", "حساب کاربری", "با حساب", "اتصال حساب", "خصوصی", "private", "my drive", "my account", "with account", "in drive", "to drive"].some((term) => normalized.includes(term));
+  const asksPublic = ["لینک عمومی", "عمومی موقت", "بدون حساب", "بدون اتصال حساب", "بدون اتصال", "public link", "public notebook", "temporary link"].some((term) => normalized.includes(term));
+  if (asksDrive && asksPublic) return "درخواست هم‌زمان عمومی و خصوصی مبهم است؛ یکی را در انتخاب‌گر پنل مشخص کنید.";
+  if (asksDrive && storage !== "drive") return "درخواست شما ذخیرهٔ خصوصی در Google Drive می‌خواهد؛ حالت ذخیره را در پنل روی Google Drive بگذارید.";
+  if (asksPublic && storage !== "public") return "درخواست شما لینک عمومی موقت می‌خواهد؛ حالت ذخیره را در پنل روی لینک عمومی بگذارید.";
+  return null;
+}
+
 // ---------- لوپ اصلی ایجنت ----------
 async function runAgent(
   env: Env,
   userMessage: string,
   history: any[] = [],
-  mode: AgentMode = "normal"
+  mode: AgentMode = "normal",
+  colabStorageMode?: ColabStorageMode,
+  publicOrigin?: string,
+  driveAccessToken?: string
 ): Promise<{
   answer: string;
   tools: string[];
   thinking: string;
   codes: string[];
+  notebooks: ColabNotebookLink[];
 }> {
   const toolsUsed: string[] = [];
   const thinkParts: string[] = [];
   const codesRun: string[] = [];
+  const notebooks: ColabNotebookLink[] = [];
+  const colabFeatureEnabled = mode === "obedient" && Boolean(colabStorageMode && isExplicitColabRequest(userMessage));
+  const activeTools = colabFeatureEnabled
+    ? TOOLS
+    : TOOLS.filter((tool) => tool?.function?.name !== "create_colab_notebook");
   const modePrompt = mode === "skeptic"
     ? SYSTEM_SKEPTIC
     : mode === "obedient"
@@ -710,7 +767,11 @@ async function runAgent(
   const messages: any[] = [
     {
       role: "system",
-      content: modePrompt,
+      content: modePrompt + (colabFeatureEnabled
+        ? "\n\nدر رابط پنل ابزار ساخت notebook در Colab فعال است. اگر کاربر درخواست صریح Colab دارد، notebook کامل با create_colab_notebook بساز و آن را اجرا نکن. پس از موفقیت لینک را گزارش کن و برای همان درخواست ابزار ساخت را دوباره صدا نزن. محل ذخیرهٔ انتخاب‌شده: " +
+          (colabStorageMode === "drive" ? "Google Drive خصوصی؛ فقط برای این notebook مجوز drive.file دارد" : "لینک عمومی موقت؛ کد برای هرکس که URL را دارد قابل مشاهده است") +
+          ". هرگز credential یا API token را در سلول‌ها جاسازی نکن."
+        : ""),
     },
     ...history,
     { role: "user", content: userMessage },
@@ -721,7 +782,7 @@ async function runAgent(
   const callLLM = async (maxTokens: number) =>
     (await env.AI.run(LLM_MODEL, {
       messages,
-      tools: TOOLS,
+      tools: activeTools,
       tool_choice: "auto",
       max_tokens: maxTokens,
       temperature: mode === "obedient" ? 0.1 : 0.3,
@@ -768,6 +829,7 @@ async function runAgent(
           tools: toolsUsed,
           thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
           codes: codesRun,
+          notebooks,
         };
       }
     }
@@ -792,6 +854,20 @@ async function runAgent(
           result = await runRagSearch(env, args.query);
         } else if (name === "web_search") {
           result = await runWebSearch(env, args.query);
+        } else if (name === "create_colab_notebook") {
+          if (mode !== "obedient" || !colabStorageMode || !publicOrigin) {
+            result = { ok: false, error: "Colab notebook generation is available only in obedient mode and when storage is selected." };
+          } else {
+            const mismatch = colabStorageMismatch(userMessage, colabStorageMode);
+            if (mismatch) {
+              result = { ok: false, error: mismatch };
+            } else if (notebooks.length > 0) {
+              result = { ok: false, error: "Only one Colab notebook may be created per request." };
+            } else {
+              result = await createColabNotebook(env, args, colabStorageMode, publicOrigin, driveAccessToken);
+              if (result?.ok && result.notebook) notebooks.push(result.notebook);
+            }
+          }
         } else if (name === "translate") {
           result = await runTranslate(env, args.text, args.target_lang);
         } else if (name === "run_code") {
@@ -825,6 +901,7 @@ async function runAgent(
     tools: toolsUsed,
     thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
     codes: codesRun,
+    notebooks,
   };
 }
 
@@ -832,6 +909,35 @@ async function runAgent(
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    // Public, read-only notebook delivery; notebook IDs are random and expire in KV.
+    if (url.pathname.startsWith("/colab-public/")) {
+      const corsHeaders = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+      };
+      if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+      if (request.method !== "GET") {
+        return new Response("Method Not Allowed", { status: 405, headers: { ...corsHeaders, Allow: "GET, OPTIONS" } });
+      }
+      const publicNotebook = isPublicColabPath(url.pathname);
+      if (!publicNotebook) return new Response("Not found", { status: 404, headers: corsHeaders });
+      if (!env.COLAB_STORE) return new Response("Temporary notebook storage is not configured.", { status: 503, headers: corsHeaders });
+      const notebook = await readPublicColabNotebook(env, publicNotebook.id);
+      if (!notebook) return new Response("Notebook not found or expired.", { status: 404, headers: corsHeaders });
+      return new Response(notebook, {
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": 'inline; filename="colab-notebook.ipynb"',
+        },
+      });
+    }
+
     const cors = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -971,14 +1077,27 @@ export default {
         : requestedMode === "obedient"
           ? "obedient"
           : "normal";
-      const { answer, tools, thinking, codes } = await runAgent(
+      const requestedColabStorage = String(body.colab_storage ?? "");
+      const colabStorageMode: ColabStorageMode | undefined =
+        requestedColabStorage === "public" || requestedColabStorage === "drive"
+          ? requestedColabStorage
+          : undefined;
+      const authorization = request.headers.get("Authorization")?.trim() ?? "";
+      const bearerMatch = /^Bearer\s+([A-Za-z0-9._~+/=-]{20,10000})$/i.exec(authorization);
+      const driveAccessToken = mode === "obedient" && isExplicitColabRequest(message) && colabStorageMode === "drive"
+        ? bearerMatch?.[1]
+        : undefined;
+      const { answer, tools, thinking, codes, notebooks } = await runAgent(
         env,
         message,
         history,
-        mode
+        mode,
+        colabStorageMode,
+        url.origin,
+        driveAccessToken
       );
       return Response.json(
-        { answer, tools, mode, thinking, codes },
+        { answer, tools, mode, thinking, codes, notebooks },
         { headers: cors }
       );
     }
@@ -999,9 +1118,13 @@ export default {
 
     // --- ۴) پنل تست وب ---
     if (url.pathname === "/panel" && request.method === "GET") {
-      return new Response(PANEL_HTML, {
+      const panelHtml = PANEL_HTML
+        .replace("__GOOGLE_OAUTH_CLIENT_ID_JSON__", JSON.stringify(env.GOOGLE_OAUTH_CLIENT_ID ?? ""))
+        .replace("__COLAB_PUBLIC_READY_JSON__", JSON.stringify(Boolean(env.COLAB_STORE)));
+      return new Response(panelHtml, {
         headers: {
           ...cors,
+          "cross-origin-opener-policy": "same-origin-allow-popups",
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-cache",
         },

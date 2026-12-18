@@ -4,7 +4,9 @@ node_modules/
 .npm/
 *.log
 
-# secrets — never commit
+# Local Worker variables and secrets — never commit
+flash-agent/.dev.vars
+flash-agent/.dev.vars.*
 .cf_token
 .gh_token
 .env
