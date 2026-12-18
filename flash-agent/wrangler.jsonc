@@ -11,5 +11,11 @@
       "binding": "VECTORIZE",
       "index_name": "flash-docs"
     }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "COLAB_STORE",
+      "id": "8bc61bb6d1a7470e899ca431af2d6a7c"
+    }
   ]
 }
