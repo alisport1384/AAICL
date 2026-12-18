@@ -2,6 +2,8 @@
 // داخل Worker سرو می‌شه: GET /panel
 // امکانات: چت با تاریخچه، کپی/ویرایش/بازارسال پیام، سه حالت (نرمال/مخالف/مطیع),
 //          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری، تحلیل و ساخت تصویر
+import { PANEL_CLIENT_SCRIPT } from "./security";
+
 export const PANEL_HTML = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -993,5 +995,7 @@ async function checkConnections() {
 setMode(mode);
 renderMsgs();
 </script>
+<script>window.__AAICL_PANEL_SESSION__ = __PANEL_SESSION_JSON__;</script>
+<script>${PANEL_CLIENT_SCRIPT}</script>
 </body>
 </html>`;

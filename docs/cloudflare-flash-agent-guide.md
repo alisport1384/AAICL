@@ -81,6 +81,10 @@ npx wrangler vectorize create flash-docs --dimensions=1024 --metric=cosine
 # کلید جستجوی پشتیبان
 npx wrangler secret put TAVILY_API_KEY
 
+# رمز پنل و کلید API؛ مقدارها را در repository ثبت نکنید
+npx wrangler secret put PANEL_PASSWORD
+npx wrangler secret put APP_API_KEY
+
 # دیپلوی
 npx wrangler deploy
 ```
@@ -93,12 +97,14 @@ npx wrangler deploy
 
 | متد | مسیر | بدنه | توضیح |
 |---|---|---|---|
-| POST | `/chat` | `{message, history?, mode?}` | چت ایجنت — خروجی: `answer, tools, mode, thinking, codes` |
+| POST | `/chat` | `{message, history?, mode?}` | چت پنل احراز هویت‌شده — خروجی: `answer, tools, mode, thinking, codes` |
+| POST | `API_PATH` | `{message, history?, mode?}` | چت از طریق endpoint طولانی؛ نیازمند `APP_API_KEY` |
 | POST | `/analyze-image` | `{question, image}` | تحلیل تصویر فقط از مبدأ همان پنل؛ `image` یک data URI از JPG/PNG/WebP با سقف ۳ MiB است |
 | POST | `/generate-image` | `{prompt}` | ساخت تصویر برای پنل تست با FLUX.1 Schnell؛ پرامپت تا ۲٬۰۴۸ نویسه |
 | POST | `/ingest` | `{text, source}` | ذخیره سند در RAG |
 | POST | `/translate` | `{text, target_lang}` | ترجمه مستقیم (بدون فیلتر زبانی) |
-| GET | `/panel` | — | پنل تست وب |
+| GET | `/panel` | — | پنل تست وب؛ نیازمند session ورود |
+| POST | `/panel/login` | `{password}` | ورود با رمز پنل و دریافت session امضاشده |
 | GET | `/connection-status` | — | بررسی فقط‌خواندنی وضعیت Worker، AI، Vectorize، جستجو و GitHub |
 | POST | `/debug-rag` | `{query}` | تست مستقیم جستجوی وکتوری با امتیاز |
 | POST | `/debug-search` | `{query}` | تست جستجوی دو لایه‌ای (کدوم لایه جواب داد) |
@@ -120,6 +126,8 @@ curl -X POST .../chat -H "Content-Type: application/json" -d '{
 ## ۴. پنل تست وب
 
 **آدرس:** `https://flash-agent.alisport1384.workers.dev/panel`
+
+برای مشاهدهٔ پنل، ابتدا با رمز ذخیره‌شده در `PANEL_PASSWORD` وارد شوید. session امضاشده برای درخواست‌های بعدی پنل استفاده می‌شود و رمز در HTML یا درخواست‌های بعدی نمایش داده نمی‌شود.
 
 - **تب چت:** با تاریخچه ماندگار (localStorage)، toggle سطح برخورد، روی هر پیام ماوس ببر اکشن‌ها ظاهر می‌شه:
   - پیام کاربر: `کپی` + `✏️ ویرایش` (ویرایش = حذف اون پیام و بعدی‌ها + ارسال نسخه جدید)
@@ -263,7 +271,17 @@ web_search
 
 ---
 
-## ۱۱. منابع
+## ۱۱. امنیت پنل و دسترسی API
+
+- secret `PANEL_PASSWORD` برای ورود به پنل استفاده می‌شود. `/panel` و عملیات مربوط به پنل بدون session امضاشده پاسخ `401` می‌دهند.
+- مسیر `/chat` مخصوص پنل احراز هویت‌شده است. کلاینت API باید از `API_PATH` تعریف‌شده در `src/config.ts` استفاده کند.
+- `API_PATH` یک endpoint طولانی برای چت است و `APP_API_KEY` secret مربوط به آن است. درخواست می‌تواند با `Authorization: Bearer <APP_API_KEY>` یا header `X-API-Key` ارسال شود.
+- توکن حساب Cloudflare هرگز در کلاینت یا repository قرار نمی‌گیرد. مقادیر `PANEL_PASSWORD` و `APP_API_KEY` نیز در code و مستندات ثبت نمی‌شوند.
+- مقدار `LLM_MODEL` در `src/index.ts` تنظیم مدل چت است؛ برای تغییر مدل، همین constant به‌روز می‌شود و نام مدل در پنل نمایش داده نمی‌شود.
+
+---
+
+## ۱۲. منابع
 
 - مدل GLM-4.7-Flash: https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/
 - مدل Moondream 3.1 برای تحلیل تصویر: https://developers.cloudflare.com/ai/models/@cf/moondream/moondream3.1-9B-A2B/

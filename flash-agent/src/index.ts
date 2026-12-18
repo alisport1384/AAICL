@@ -5,8 +5,21 @@
 
 import { createColabNotebook, isPublicColabPath, readPublicColabNotebook, type ColabNotebookLink } from "./colab";
 import { PANEL_HTML } from "./panel";
+import { API_PATH } from "./config";
+import {
+  PANEL_LOGIN_HTML,
+  clearedPanelSessionCookie,
+  createPanelSession,
+  hasValidApiKey,
+  isPanelApiCall,
+  panelSessionCookie,
+  panelSessionFromRequest,
+  securityError,
+  validPanelPassword,
+  type SecurityEnv,
+} from "./security";
 
-export interface Env {
+export interface Env extends SecurityEnv {
   AI: Ai;
   VECTORIZE: Vectorize;
   TAVILY_API_KEY: string;
@@ -939,14 +952,80 @@ export default {
       });
     }
 
+    const origin = request.headers.get("Origin");
     const cors = {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": origin || "*",
+      "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-API-Key, X-Panel-Session, X-Panel-Request",
+      "Vary": "Origin",
     };
 
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: cors });
+    }
+
+    if (url.pathname === "/panel/login" && request.method === "POST") {
+      const configuredPassword = env.PANEL_PASSWORD;
+      if (!configuredPassword) {
+        return securityError("پنل هنوز پیکربندی نشده است.", 503, cors);
+      }
+      const body = (await request.json().catch(() => null)) as { password?: unknown } | null;
+      const suppliedPassword = typeof body?.password === "string" ? body.password : "";
+      if (!validPanelPassword(suppliedPassword, configuredPassword)) {
+        return securityError("رمز واردشده نادرست است.", 401, cors);
+      }
+      const session = await createPanelSession(configuredPassword);
+      return Response.json(
+        { ok: true, session },
+        {
+          headers: {
+            ...cors,
+            "Set-Cookie": panelSessionCookie(session),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
+    if (url.pathname === "/panel/logout" && request.method === "POST") {
+      return Response.json(
+        { ok: true },
+        { headers: { ...cors, "Set-Cookie": clearedPanelSessionCookie() } },
+      );
+    }
+
+    const panelSession = await panelSessionFromRequest(request, env);
+    if (isPanelApiCall(request) && !panelSession) {
+      return securityError("برای استفاده از پنل وارد شوید.", 401, cors);
+    }
+
+    // These routes belong to the authenticated panel. The app uses the
+    // key-protected long API routes for chat instead of these panel routes.
+    const panelOnlyPaths = new Set([
+      // The legacy chat route is for the authenticated panel. The Android app
+      // uses only the key-protected long API routes below.
+      "/chat",
+      "/ingest",
+      "/analyze-image",
+      "/generate-image",
+      "/connection-status",
+      "/debug-exec",
+      "/debug-code",
+      "/debug-search",
+      "/debug-rag",
+      "/translate",
+    ]);
+    if (panelOnlyPaths.has(url.pathname) && !panelSession) {
+      return securityError("برای دسترسی به این عملیات وارد پنل شوید.", 401, cors);
+    }
+
+    const isLongApiChat = url.pathname === API_PATH;
+    if (isLongApiChat && request.method !== "POST") {
+      return securityError("این endpoint فقط POST را می‌پذیرد.", 405, cors);
+    }
+    if (isLongApiChat && !hasValidApiKey(request, url.pathname, env)) {
+      return securityError("کلید API معتبر نیست.", 401, cors);
     }
 
     // --- ۱) اضافه کردن سند به RAG ---
@@ -1062,7 +1141,7 @@ export default {
 
     // --- ۲) چت با ایجنت (با تاریخچه مکالمه) ---
     // POST /chat  { "message": "سوال تو", "history": [...] }
-    if (url.pathname === "/chat" && request.method === "POST") {
+    if ((url.pathname === "/chat" || isLongApiChat) && request.method === "POST") {
       const body = (await request.json()) as any;
       const message = String(body.message ?? "");
       if (!message)
@@ -1107,16 +1186,28 @@ export default {
 
     // --- ۴) پنل تست وب ---
     if (url.pathname === "/panel" && request.method === "GET") {
-      const panelHtml = PANEL_HTML.replace(
-        "__COLAB_PUBLIC_READY_JSON__",
-        JSON.stringify(Boolean(env.COLAB_STORE))
-      );
+      if (!panelSession) {
+        return new Response(PANEL_LOGIN_HTML, {
+          status: 401,
+          headers: {
+            ...cors,
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        });
+      }
+      const panelHtml = PANEL_HTML
+        .replace(
+          "__COLAB_PUBLIC_READY_JSON__",
+          JSON.stringify(Boolean(env.COLAB_STORE)),
+        )
+        .replace("__PANEL_SESSION_JSON__", JSON.stringify(panelSession));
       return new Response(panelHtml, {
         headers: {
           ...cors,
           "cross-origin-opener-policy": "same-origin-allow-popups",
           "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-cache",
+          "cache-control": "no-store",
         },
       });
     }
