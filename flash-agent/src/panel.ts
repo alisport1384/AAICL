@@ -1,6 +1,6 @@
 // پنل تست — HTML ساده بدون وابستگی خارجی
 // داخل Worker سرو می‌شه: GET /panel
-// امکانات: چت با تاریخچه، کپی/ویرایش/بازارسال پیام، دو سطح برخورد (نرمال/مخالف)،
+// امکانات: چت با تاریخچه، کپی/ویرایش/بازارسال پیام، سه حالت (نرمال/مخالف/مطیع),
 //          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری
 export const PANEL_HTML = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -70,6 +70,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .tool-pill { background: #0ea5e9; color: #fff; font-size: 11px; padding: 2px 9px; border-radius: 999px; }
   .mode-badge { display: inline-block; background: #dc2626; color: #fff; font-size: 10px; padding: 1px 8px; border-radius: 999px; margin-bottom: 5px; }
+  .mode-badge.obedient { background: #7c3aed; }
   .think {
     background: #0f172a; border: 1px solid #334155; border-radius: 10px;
     padding: 6px 12px; margin-bottom: 6px; font-size: 12px; color: #94a3b8; max-width: 100%;
@@ -95,6 +96,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   }
   .mode-btn.active.normal { background: #0ea5e9; border-color: #0ea5e9; color: #fff; font-weight: bold; }
   .mode-btn.active.skeptic { background: #dc2626; border-color: #dc2626; color: #fff; font-weight: bold; }
+  .mode-btn.active.obedient { background: #7c3aed; border-color: #7c3aed; color: #fff; font-weight: bold; }
   .linkbtn { background: none; border: none; color: #f87171; cursor: pointer; font-size: 12px; font-family: inherit; }
   .linkbtn:hover { text-decoration: underline; }
   .edit-bar {
@@ -127,7 +129,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
 <div class="wrap">
   <header>
     <h1><span class="badge-live">LIVE</span> پنل تست ایجنت Flash</h1>
-    <p>GLM-4.7-Flash + RAG + جستجوی دو لایه‌ای + ترجمه — روی Cloudflare Workers</p>
+    <p>ایجنت فارسی · پاسخ‌گویی، دانش، ترجمه و اجرای کد</p>
   </header>
 
   <nav>
@@ -144,6 +146,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <div class="modes">
         <button class="mode-btn normal active" id="mode-normal" onclick="setMode('normal')">نرمال</button>
         <button class="mode-btn skeptic" id="mode-skeptic" onclick="setMode('skeptic')">🔍 مخالف</button>
+        <button class="mode-btn obedient" id="mode-obedient" onclick="setMode('obedient')">🤝 مطیع</button>
       </div>
       <span id="hist-info">تاریخچه: جدید</span>
       <button class="linkbtn" onclick="clearHistory()">🗑 پاک کردن تاریخچه</button>
@@ -158,9 +161,10 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <button class="btn" id="chat-btn" onclick="sendChat()">ارسال</button>
     </div>
     <div class="hint">
-      <b>سطوح برخورد:</b>
-      <span style="color:#38bdf8">نرمال</span> = مثل قبل ·
-      <span style="color:#f87171">🔍 مخالف</span> = هیچ ادعایی (حتی از طرف تو) بدون شواهد رسمی پذیرفته نمی‌شه و با «علت رد» جواب می‌ده.
+      <b>حالت‌ها:</b>
+      <span style="color:#38bdf8">نرمال</span> = دستیار عادی ·
+      <span style="color:#f87171">🔍 مخالف</span> = ادعاها را با شواهد بررسی می‌کند ·
+      <span style="color:#c4b5fd">🤝 مطیع</span> = دستور روشن را دقیق اجرا می‌کند و نتیجه و علت را می‌گوید؛ همچنان در محدودهٔ دسترسی‌ها و تأییدهای لازم.
       روی هر پیام ماوس ببر تا دکمه‌های کپی/ویرایش/بازارسال ظاهر بشه.
     </div>
   </section>
@@ -219,7 +223,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
     <div class="hint">اعتبار GitHub API بررسی می‌شود، اما اجرای Workflow آزمایشی انجام نمی‌شود. بررسی Tavily از API وضعیت استفاده می‌کند و کردیت جستجو مصرف نمی‌کند. بررسی مدل‌ها یک فراخوانی کوچک انجام می‌دهد.</div>
   </section>
 
-  <footer>flash-agent · Cloudflare Workers Free · 10,000 Neurons/day</footer>
+  <footer>AlexSport · نسخه آزمایشی ایجنت</footer>
 </div>
 
 <script>
@@ -266,15 +270,19 @@ async function post(path, body, btn, busyTxt) {
   }
 }
 
-// ---------- سطح برخورد (نرمال / مخالف) ----------
+// ---------- سه حالت پاسخ ----------
 var mode = "normal";
-try { mode = localStorage.getItem("flash_mode") === "skeptic" ? "skeptic" : "normal"; } catch (e) {}
+try {
+  var savedMode = localStorage.getItem("flash_mode");
+  mode = ["normal", "skeptic", "obedient"].indexOf(savedMode) >= 0 ? savedMode : "normal";
+} catch (e) {}
 
 function setMode(m) {
-  mode = m === "skeptic" ? "skeptic" : "normal";
+  mode = ["normal", "skeptic", "obedient"].indexOf(m) >= 0 ? m : "normal";
   try { localStorage.setItem("flash_mode", mode); } catch (e) {}
   $("mode-normal").classList.toggle("active", mode === "normal");
   $("mode-skeptic").classList.toggle("active", mode === "skeptic");
+  $("mode-obedient").classList.toggle("active", mode === "obedient");
 }
 
 // ---------- تاریخچه مکالمه (ذخیره در مرورگر) ----------
@@ -327,10 +335,10 @@ function appendEntry(m, i) {
   var wrap = document.createElement("div");
   wrap.className = "msg-wrap " + (m.role === "user" ? "user" : "bot");
 
-  if (m.role === "assistant" && m.mode === "skeptic") {
+  if (m.role === "assistant" && (m.mode === "skeptic" || m.mode === "obedient")) {
     var mb = document.createElement("span");
-    mb.className = "mode-badge";
-    mb.textContent = "🔍 بررسی ادعا";
+    mb.className = "mode-badge " + m.mode;
+    mb.textContent = m.mode === "skeptic" ? "🔍 بررسی ادعا" : "🤝 مطیع";
     wrap.appendChild(mb);
   }
 

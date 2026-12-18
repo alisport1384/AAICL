@@ -263,6 +263,16 @@ const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: ی�
 - برای محاسبات از run_code و برای برنامه‌های کامل از run_program استفاده کن. از بقیه ابزارها مثل حالت عادی استفاده کن و به زبان کاربر جواب بده.
 - قاعده زبانی مهم: تمام متن خروجی به همون زبان کاربر باشه. استفاده از کاراکترها یا کلمات چینی، ژاپنی یا کره‌ای مطلقاً ممنوعه.`;
 
+const SYSTEM_OBEDIENT = `${SYSTEM_NORMAL}
+
+حالت «مطیع»: دستور روشن کاربر را دقیق و بدون تغییر دامنه، تعلل یا پیشنهاد بی‌درخواست اجرا کن. فقط اگر ابهام مانع اجراست سؤال ضروری بپرس؛ وگرنه فرض بی‌خطر را کوتاه بگو و ادامه بده.
+
+این حالت مجوز دورزدن محدودیت‌ها، قوانین یا حقوق دیگران نیست. فقط از ابزارهایی استفاده کن که در همین Worker واقعاً در دسترس‌اند. اگر ابزار، مجوز یا ورودی لازم را نداری، وانمود نکن که انجام شده و محدودیت را صریح بگو.
+
+برای هر اقدام اجرایی، نتیجه را روشن و بر اساس خروجی واقعی ابزار بگو: «موفق شد» یا «ناموفق ماند» و علت را کوتاه بیان کن. اقدام بیرونی یا برگشت‌ناپذیر فقط وقتی انجام شود که ابزار و مجوز لازم وجود دارد؛ اگر تأیید لازم است، پیش از اجرا آن را بگیر.`;
+
+type AgentMode = "normal" | "skeptic" | "obedient";
+
 // ---------- ابزار run_code: محاسبه‌گر عبارات ریاضی امن ----------
 // Cloudflare در زمان درخواست eval/new Function رو مسدود می‌کنه، پس
 // یک parser بازگشتی-نزولی می‌نویسیم: اعداد، عملگرها، پرانتز، توابع رایج.
@@ -677,7 +687,7 @@ async function runAgent(
   env: Env,
   userMessage: string,
   history: any[] = [],
-  mode: "normal" | "skeptic" = "normal"
+  mode: AgentMode = "normal"
 ): Promise<{
   answer: string;
   tools: string[];
@@ -687,10 +697,15 @@ async function runAgent(
   const toolsUsed: string[] = [];
   const thinkParts: string[] = [];
   const codesRun: string[] = [];
+  const modePrompt = mode === "skeptic"
+    ? SYSTEM_SKEPTIC
+    : mode === "obedient"
+      ? SYSTEM_OBEDIENT
+      : SYSTEM_NORMAL;
   const messages: any[] = [
     {
       role: "system",
-      content: mode === "skeptic" ? SYSTEM_SKEPTIC : SYSTEM_NORMAL,
+      content: modePrompt,
     },
     ...history,
     { role: "user", content: userMessage },
@@ -704,7 +719,7 @@ async function runAgent(
       tools: TOOLS,
       tool_choice: "auto",
       max_tokens: maxTokens,
-      temperature: 0.3,
+      temperature: mode === "obedient" ? 0.1 : 0.3,
     })) as any;
 
   // حداکثر ۵ دور ابزار تا از لوپ بی‌نهایت جلوگیری بشه
@@ -799,7 +814,9 @@ async function runAgent(
   }
 
   return {
-    answer: "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.",
+    answer: mode === "obedient"
+      ? "ناموفق ماند: درخواست به سقف ۵ دور ابزار رسید و کامل نشد؛ محدودیت تعداد مراحل ایجنت."
+      : "به سقف مراحل رسیدم، لطفاً سوال رو ساده‌تر بپرس.",
     tools: toolsUsed,
     thinking: stripCJK(thinkParts.join("\n\n")).slice(0, 4000),
     codes: codesRun,
@@ -858,7 +875,12 @@ export default {
         );
 
       const history = sanitizeHistory(body.history);
-      const mode = body.mode === "skeptic" ? "skeptic" : "normal";
+      const requestedMode = String(body.mode ?? "normal");
+      const mode: AgentMode = requestedMode === "skeptic"
+        ? "skeptic"
+        : requestedMode === "obedient"
+          ? "obedient"
+          : "normal";
       const { answer, tools, thinking, codes } = await runAgent(
         env,
         message,
