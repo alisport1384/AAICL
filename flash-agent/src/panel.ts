@@ -110,13 +110,9 @@ export const PANEL_HTML = `<!DOCTYPE html>
     .image-preview { align-items: flex-start; flex-wrap: wrap; }
   }
   .chathdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: #94a3b8; flex-wrap: wrap; }
-  .colab-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px; margin: 8px 0 12px; border: 1px solid #334155; border-radius: 11px; background: #0f172a; }
-  .colab-controls label { margin: 0; color: #cbd5e1; white-space: nowrap; }
-  .colab-controls select { width: auto; flex: 1 1 250px; min-height: 36px; padding: 7px 10px; }
-  .colab-controls .btn { margin: 0; padding: 8px 12px; font-size: 12px; }
-  #google-drive-status { flex: 1 1 100%; color: #94a3b8; font-size: 11px; line-height: 1.7; }
-  #google-drive-status.connected { color: #4ade80; }
-  #google-drive-status.error { color: #f87171; }
+  .colab-controls { display: flex; align-items: center; flex-wrap: wrap; padding: 10px; margin: 8px 0 12px; border: 1px solid #334155; border-radius: 11px; background: #0f172a; }
+  .colab-storage-note { flex: 1 1 100%; color: #cbd5e1; font-size: 11px; line-height: 1.8; }
+  .colab-storage-note.error { color: #f87171; }
   .colab-link-card { display: flex; flex-direction: column; gap: 5px; margin-top: 9px; padding: 11px 13px; border: 1px solid #0f766e; border-radius: 11px; background: rgba(15,118,110,.13); max-width: 100%; }
   .colab-link-title { color: #f0fdfa; font-size: 13px; font-weight: bold; overflow-wrap: anywhere; }
   .colab-open-link, .colab-download-link { color: #7dd3fc; font-size: 12px; text-decoration: none; width: fit-content; }
@@ -185,15 +181,8 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <span id="hist-info">تاریخچه: جدید</span>
       <button class="linkbtn" onclick="clearHistory()">🗑 پاک کردن تاریخچه</button>
     </div>
-    <div class="colab-controls" aria-label="تنظیم ساخت notebook در Colab">
-      <label for="colab-storage-mode">ذخیرهٔ notebook:</label>
-      <select id="colab-storage-mode" onchange="onColabStorageChange()">
-        <option value="public" selected>لینک عمومی موقت (بدون اتصال حساب)</option>
-        <option value="drive">Google Drive خصوصی (با اتصال حساب)</option>
-      </select>
-      <button class="btn alt" id="connect-google-btn" type="button" onclick="connectGoogleDrive()">اتصال Google Drive</button>
-      <button class="btn" id="disconnect-google-btn" type="button" onclick="disconnectGoogleDrive()" hidden>قطع اتصال</button>
-      <span id="google-drive-status" role="status" aria-live="polite">درخواست Colab، یک notebook می‌سازد؛ اجرا با شماست. لینک عمومی موقت برای هرکس که آن را دارد قابل مشاهده است.</span>
+    <div class="colab-controls" aria-label="روش ساخت و ذخیرهٔ notebook در Colab">
+      <span class="colab-storage-note" id="colab-storage-status" role="status" aria-live="polite"></span>
     </div>
     <div id="msgs"><div class="empty">سوالی بپرسید تا ایجنت اجرا بشه...</div></div>
     <div class="edit-bar" id="edit-bar">
@@ -294,10 +283,8 @@ export const PANEL_HTML = `<!DOCTYPE html>
   <footer>AlexSport · نسخه آزمایشی ایجنت</footer>
 </div>
 
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 var BASE = "";
-var GOOGLE_OAUTH_CLIENT_ID = __GOOGLE_OAUTH_CLIENT_ID_JSON__;
 var COLAB_PUBLIC_READY = __COLAB_PUBLIC_READY_JSON__;
 
 function $(id) { return document.getElementById(id); }
@@ -414,102 +401,21 @@ async function post(path, body, btn, busyTxt, extraHeaders) {
   }
 }
 
-// توکن Drive فقط در حافظهٔ همین تب می‌ماند؛ وارد history یا localStorage نمی‌شود.
-var googleDriveAccessToken = "";
-var googleDriveExpiresAt = 0;
-var googleDriveTokenClient = null;
-
-function onColabStorageChange() {
-  var modeSelect = $("colab-storage-mode");
-  var status = $("google-drive-status");
-  if (!modeSelect || !status) return;
-  if (googleDriveAccessToken && googleDriveExpiresAt && Date.now() >= googleDriveExpiresAt - 30000) {
-    googleDriveAccessToken = "";
-    googleDriveExpiresAt = 0;
-  }
-  var obedientMode = typeof mode !== "undefined" && mode === "obedient";
-  modeSelect.disabled = !obedientMode;
-  $("connect-google-btn").disabled = !obedientMode;
+function updateColabStorageStatus() {
+  var status = $("colab-storage-status");
+  if (!status) return;
   status.classList.remove("error");
+  var obedientMode = typeof mode !== "undefined" && mode === "obedient";
   if (!obedientMode) {
     status.textContent = "ساخت notebook در Colab فقط در حالت «مطیع» در دسترس است.";
-    status.classList.remove("connected");
-    $("disconnect-google-btn").hidden = !googleDriveAccessToken;
     return;
   }
-  if (modeSelect.value === "drive") {
-    if (googleDriveAccessToken) {
-      status.textContent = "Google Drive متصل است؛ notebook در Drive خودتان ذخیره می‌شود و لینک Colab خصوصی می‌ماند.";
-      status.classList.add("connected");
-      $("disconnect-google-btn").hidden = false;
-    } else if (!GOOGLE_OAUTH_CLIENT_ID) {
-      status.textContent = "Google OAuth هنوز در Worker تنظیم نشده است؛ برای ساخت لینک خصوصی ابتدا Client ID باید در Cloudflare ثبت شود.";
-      status.classList.add("error");
-    } else {
-      status.textContent = "برای ساخت لینک خصوصی، با دکمهٔ «اتصال Google Drive» اجازهٔ drive.file بدهید. توکن فقط تا وقتی این تب باز است در حافظه می‌ماند.";
-    }
-  } else {
-    if (COLAB_PUBLIC_READY) {
-      status.textContent = "لینک عمومی موقت (۲۴ ساعت): هرکس URL را داشته باشد می‌تواند کد notebook را ببیند؛ هیچ دسترسی Drive به برنامه داده نمی‌شود.";
-      status.classList.remove("error");
-    } else {
-      status.textContent = "حالت عمومی هنوز فعال نیست؛ در Worker باید یک KV namespace با binding به نام COLAB_STORE تنظیم شود.";
-      status.classList.add("error");
-    }
-    $("disconnect-google-btn").hidden = true;
-  }
-}
-
-function connectGoogleDrive() {
-  var status = $("google-drive-status");
-  if (!GOOGLE_OAUTH_CLIENT_ID) {
-    status.textContent = "ناموفق ماند: Google OAuth Client ID در Worker تنظیم نشده است.";
+  if (!COLAB_PUBLIC_READY) {
+    status.textContent = "لینک موقت Colab فعال نیست؛ در Worker باید KV با binding به نام COLAB_STORE تنظیم شود.";
     status.classList.add("error");
     return;
   }
-  if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
-    status.textContent = "کتابخانهٔ ورود Google بارگذاری نشد؛ اتصال شبکه یا مسدودکنندهٔ محتوا را بررسی کنید.";
-    status.classList.add("error");
-    return;
-  }
-  try {
-    googleDriveTokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_OAUTH_CLIENT_ID,
-      scope: "https://www.googleapis.com/auth/drive.file",
-      callback: function (tokenResponse) {
-        if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
-          googleDriveAccessToken = "";
-          googleDriveExpiresAt = 0;
-          status.textContent = "اتصال Google کامل نشد؛ اجازهٔ Drive صادر نشد یا ورود لغو شد.";
-          status.classList.add("error");
-          return;
-        }
-        googleDriveAccessToken = String(tokenResponse.access_token);
-        googleDriveExpiresAt = Date.now() + Math.max(60, Number(tokenResponse.expires_in) || 3600) * 1000;
-        onColabStorageChange();
-      },
-      error_callback: function () {
-        googleDriveAccessToken = "";
-        googleDriveExpiresAt = 0;
-        status.textContent = "پنجرهٔ ورود Google مسدود شد یا اتصال ناموفق بود.";
-        status.classList.add("error");
-      }
-    });
-    googleDriveTokenClient.requestAccessToken({ prompt: "consent" });
-  } catch (e) {
-    status.textContent = "اتصال Google ناموفق بود: " + String(e.message || e);
-    status.classList.add("error");
-  }
-}
-
-function disconnectGoogleDrive() {
-  var oldToken = googleDriveAccessToken;
-  googleDriveAccessToken = "";
-  googleDriveExpiresAt = 0;
-  if (oldToken && window.google && window.google.accounts && window.google.accounts.oauth2) {
-    try { window.google.accounts.oauth2.revoke(oldToken, function () {}); } catch (e) {}
-  }
-  onColabStorageChange();
+  status.textContent = "روش فعلی: لینک عمومی موقت تا ۲۴ ساعت؛ هرکس URL را داشته باشد می‌تواند notebook را ببیند. برای نگه‌داشتن نسخهٔ شخصی، notebook را در Colab باز کنید و از File → Copy to Drive (یا Save a copy in Drive) استفاده کنید. این کپی در Drive شما می‌ماند و به انقضای لینک موقت وابسته نیست؛ حساب شما در Colab ذخیره‌اش می‌کند و Worker به Drive وصل نمی‌شود. هیچ سلولی خودکار اجرا نمی‌شود.";
 }
 
 // ---------- ساخت تصویر ----------
@@ -579,7 +485,7 @@ function setMode(m) {
   $("mode-normal").classList.toggle("active", mode === "normal");
   $("mode-skeptic").classList.toggle("active", mode === "skeptic");
   $("mode-obedient").classList.toggle("active", mode === "obedient");
-  onColabStorageChange();
+  updateColabStorageStatus();
 }
 
 // ---------- تاریخچه مکالمه (ذخیره در مرورگر) ----------
@@ -735,16 +641,12 @@ function appendEntry(m, i) {
 
       var meta = document.createElement("div");
       meta.className = "colab-link-meta";
-      if (notebook.storage === "drive") {
-        meta.textContent = "در Google Drive شما ذخیره شده؛ لینک فقط با دسترسی همان حساب باز می‌شود.";
-      } else {
-        var expiryText = "لینک عمومی موقت؛ هرکس URL را دارد می‌تواند کد را ببیند.";
-        if (notebook.expiresAt) {
-          var expiryDate = new Date(notebook.expiresAt);
-          if (!isNaN(expiryDate.getTime())) expiryText += " انقضا: " + expiryDate.toLocaleString();
-        }
-        meta.textContent = expiryText;
+      var expiryText = "لینک عمومی موقت؛ هرکس URL را دارد می‌تواند کد را ببیند.";
+      if (notebook.expiresAt) {
+        var expiryDate = new Date(notebook.expiresAt);
+        if (!isNaN(expiryDate.getTime())) expiryText += " انقضا: " + expiryDate.toLocaleString();
       }
+      meta.textContent = expiryText;
       card.appendChild(meta);
       wrap.appendChild(card);
     });
@@ -920,18 +822,9 @@ async function sendText(text, imageAttachment) {
             : entry.content
         };
       });
-    var colabStorage = $("colab-storage-mode") ? $("colab-storage-mode").value : "";
-    var authHeaders = {};
-    var normalizedMessage = text.toLowerCase();
-    var asksForColab = ["colab", "کلب", "کولب", "کولاب", "ipynb"].some(function (term) {
-      return normalizedMessage.indexOf(term) >= 0;
-    });
-    if (!hasImage && mode === "obedient" && asksForColab && colabStorage === "drive" && googleDriveAccessToken) {
-      authHeaders.Authorization = "Bearer " + googleDriveAccessToken;
-    }
     var j = hasImage
       ? await post("/analyze-image", { question: text, image: imageAttachment.dataUrl }, btn, "تحلیل تصویر...")
-      : await post("/chat", { message: text, history: hist, mode: mode, colab_storage: colabStorage }, btn, "ارسال...", authHeaders);
+      : await post("/chat", { message: text, history: hist, mode: mode }, btn, "ارسال...");
     var answer = j.answer || "(جواب خالی)";
     if (hasImage) {
       delete userEntry.imageData;
@@ -1098,7 +991,6 @@ async function checkConnections() {
 
 // راه‌اندازی اولیه
 setMode(mode);
-onColabStorageChange();
 renderMsgs();
 </script>
 </body>

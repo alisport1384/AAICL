@@ -3,11 +3,9 @@ const MAX_NOTEBOOK_CELLS = 60;
 const MAX_CELL_CHARS = 12_000;
 const MAX_NOTEBOOK_CHARS = 60_000;
 
-export type ColabStorageMode = "public" | "drive";
-
 export interface ColabNotebookLink {
   title: string;
-  storage: ColabStorageMode;
+  storage: "public";
   openUrl: string;
   fileUrl?: string;
   expiresAt?: string;
@@ -15,7 +13,6 @@ export interface ColabNotebookLink {
 
 export interface ColabEnv {
   COLAB_STORE?: KVNamespace;
-  GOOGLE_OAUTH_CLIENT_ID?: string;
 }
 
 interface NotebookCellInput {
@@ -151,93 +148,13 @@ function makeColabOpenUrl(fileUrl: string): string {
   return url.toString();
 }
 
-function safeDriveFilename(title: string): string {
-  const safe = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
-  return `${(safe || "Colab notebook").slice(0, 90)}.ipynb`;
-}
-
-async function uploadNotebookToDrive(
-  title: string,
-  notebookJson: string,
-  accessToken: string
-): Promise<{ ok: true; link: ColabNotebookLink } | { ok: false; error: string }> {
-  const boundary = `aaicl_colab_${crypto.randomUUID().replace(/-/g, "")}`;
-  const metadata = {
-    name: safeDriveFilename(title),
-    mimeType: "application/vnd.google.colaboratory",
-  };
-  const body = [
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}`,
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${notebookJson}`,
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-
-  let response: Response;
-  try {
-    response = await fetch(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": `multipart/related; boundary=${boundary}`,
-        },
-        body,
-        signal: AbortSignal.timeout(20_000),
-      }
-    );
-  } catch {
-    return { ok: false, error: "Could not reach Google Drive. No notebook was uploaded." };
-  }
-
-  if (!response.ok) {
-    return {
-      ok: false,
-      error: response.status === 401 || response.status === 403
-        ? "Google did not accept the Drive permission. Reconnect the Google account and grant access to files created by this app."
-        : `Google Drive upload failed (HTTP ${response.status}). No link was created.`,
-    };
-  }
-
-  const data = await response.json().catch(() => null) as { id?: unknown } | null;
-  const fileId = typeof data?.id === "string" ? data.id : "";
-  if (!/^[A-Za-z0-9_-]{10,200}$/.test(fileId)) {
-    return { ok: false, error: "Google Drive returned an invalid file ID." };
-  }
-
-  return {
-    ok: true,
-    link: {
-      title,
-      storage: "drive",
-      openUrl: `https://colab.research.google.com/drive/${encodeURIComponent(fileId)}`,
-    },
-  };
-}
-
 export async function createColabNotebook(
   env: ColabEnv,
   input: unknown,
-  storage: ColabStorageMode,
-  origin: string,
-  driveAccessToken?: string
+  origin: string
 ): Promise<{ ok: true; notebook: ColabNotebookLink } | { ok: false; error: string }> {
   const built = buildNotebookDocument(input);
   if (!built.ok) return built;
-
-  if (storage === "drive") {
-    if (!env.GOOGLE_OAUTH_CLIENT_ID?.trim()) {
-      return { ok: false, error: "Google OAuth is not configured for this panel yet." };
-    }
-    const token = String(driveAccessToken ?? "").trim();
-    if (!/^[A-Za-z0-9._~+/=-]{20,10000}$/.test(token)) {
-      return { ok: false, error: "Connect Google Drive in the panel before creating a private notebook." };
-    }
-    const uploaded = await uploadNotebookToDrive(built.title, built.json, token);
-    if (!uploaded.ok) return uploaded;
-    return { ok: true, notebook: uploaded.link };
-  }
 
   if (!env.COLAB_STORE) {
     return { ok: false, error: "Temporary notebook storage is not configured (missing COLAB_STORE KV binding)." };

@@ -3,7 +3,7 @@
 // چت + RAG + جستجوی وب + ترجمه + تولز
 // ============================================================
 
-import { createColabNotebook, isPublicColabPath, readPublicColabNotebook, type ColabNotebookLink, type ColabStorageMode } from "./colab";
+import { createColabNotebook, isPublicColabPath, readPublicColabNotebook, type ColabNotebookLink } from "./colab";
 import { PANEL_HTML } from "./panel";
 
 export interface Env {
@@ -12,7 +12,6 @@ export interface Env {
   TAVILY_API_KEY: string;
   GH_TOKEN: string;
   COLAB_STORE?: KVNamespace;
-  GOOGLE_OAUTH_CLIENT_ID?: string;
 }
 
 const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -116,7 +115,7 @@ const TOOLS: any[] = [
     type: "function",
     function: {
       name: "create_colab_notebook",
-      description: "وقتی کاربر صریحاً می‌خواهد چیزی را با Google Colab بسازد، کد بنویسد، ویدیو تولید کند یا مدل آموزش دهد، یک Jupyter notebook معتبر بساز. این ابزار فقط فایل notebook و لینک آمادهٔ بازشدن در Colab می‌سازد؛ هرگز کد را اجرا نمی‌کند. سلول‌های راهنما و Python را کامل و خودکفا بساز. رمز، API token یا دادهٔ خصوصی را داخل notebook قرار نده؛ اگر credential لازم است از getpass یا Colab Secrets استفاده کن. تا حد امکان از مدل‌ها و کتابخانه‌های رایگان استفاده کن و محدودیت GPU رایگان را در توضیحات بگو.",
+      description: "وقتی کاربر صریحاً می‌خواهد چیزی را با Google Colab بسازد، کد بنویسد، ویدیو تولید کند یا مدل آموزش دهد، یک Jupyter notebook معتبر بساز. این ابزار فقط notebook و لینک عمومی موقت ۲۴ساعته برای بازشدن در Colab می‌سازد؛ هیچ سلولی را اجرا نمی‌کند و مستقیماً به Google Drive کاربر نمی‌نویسد. هرکس URL را داشته باشد تا زمان انقضا می‌تواند محتوای notebook را ببیند. اگر کاربر نسخه‌ای در Drive خودش می‌خواهد، بگو پس از بازشدن notebook در Colab از File → Copy to Drive / Save a copy in Drive استفاده کند؛ این کپی را حساب خود کاربر در Colab انجام می‌دهد، نه Worker؛ نسخهٔ Drive به انقضای لینک Worker وابسته نیست. اگر کاربر لینک عمومی موقت را نمی‌خواهد و آپلود خصوصی مستقیم از Worker را الزام کرده، notebook نساز و صریح بگو این قابلیت فعال نیست. سلول‌های راهنما و Python را کامل و خودکفا بساز. رمز، API token یا دادهٔ خصوصی را داخل notebook قرار نده؛ اگر credential لازم است از getpass یا Colab Secrets استفاده کن. تا حد امکان از مدل‌ها و کتابخانه‌های رایگان استفاده کن و محدودیت GPU رایگان را در توضیحات بگو.",
       parameters: {
         type: "object",
         properties: {
@@ -724,14 +723,23 @@ function isExplicitColabRequest(text: string): boolean {
   return ["colab", "کلب", "کولب", "کولاب", "ipynb"].some((term) => normalized.includes(term));
 }
 
-function colabStorageMismatch(text: string, storage: ColabStorageMode): string | null {
+function colabRequestMismatch(text: string): string | null {
   const normalized = text.toLowerCase();
   if (!isExplicitColabRequest(text)) return "برای ساخت لینک باید در خود پیام هم صریحاً Colab را درخواست کنید.";
-  const asksDrive = ["google drive", "گوگل درایو", "درایو", "حساب گوگل", "حسابم", "حساب کاربری", "با حساب", "اتصال حساب", "خصوصی", "private", "my drive", "my account", "with account", "in drive", "to drive"].some((term) => normalized.includes(term));
-  const asksPublic = ["لینک عمومی", "عمومی موقت", "بدون حساب", "بدون اتصال حساب", "بدون اتصال", "public link", "public notebook", "temporary link"].some((term) => normalized.includes(term));
-  if (asksDrive && asksPublic) return "درخواست هم‌زمان عمومی و خصوصی مبهم است؛ یکی را در انتخاب‌گر پنل مشخص کنید.";
-  if (asksDrive && storage !== "drive") return "درخواست شما ذخیرهٔ خصوصی در Google Drive می‌خواهد؛ حالت ذخیره را در پنل روی Google Drive بگذارید.";
-  if (asksPublic && storage !== "public") return "درخواست شما لینک عمومی موقت می‌خواهد؛ حالت ذخیره را در پنل روی لینک عمومی بگذارید.";
+  const requiresPrivateOnly = [
+    "لینک خصوصی", "ذخیره خصوصی", "ذخیرهٔ خصوصی", "به صورت خصوصی", "به‌صورت خصوصی",
+    "خصوصی در drive", "drive خصوصی", "غیرعمومی", "بدون لینک عمومی", "بدون دسترسی عمومی",
+    "فقط برای من", "فقط خودم", "private link", "private only", "private drive", "privately",
+    "only me", "not public", "no public link",
+  ].some((term) => normalized.includes(term));
+  const asksWorkerDriveUpload = [
+    "از طرف worker", "توسط worker", "worker به drive", "worker در drive",
+    "آپلود مستقیم از پنل", "آپلود مستقیم توسط پنل", "upload directly to drive",
+    "directly from the worker", "worker upload", "automatically upload to drive",
+  ].some((term) => normalized.includes(term));
+  if (requiresPrivateOnly || asksWorkerDriveUpload) {
+    return "این Worker فقط لینک عمومی موقت ۲۴ساعته می‌سازد و مستقیماً در Google Drive نمی‌نویسد؛ درخواست شما به ذخیرهٔ خصوصی یا آپلود مستقیم نیاز دارد، پس notebook ساخته نشد. اگر لینک موقت عمومی برای بازکردن در Colab و سپس File → Copy to Drive برایتان قابل قبول است، درخواست را با همین قید تکرار کنید.";
+  }
   return null;
 }
 
@@ -741,9 +749,7 @@ async function runAgent(
   userMessage: string,
   history: any[] = [],
   mode: AgentMode = "normal",
-  colabStorageMode?: ColabStorageMode,
-  publicOrigin?: string,
-  driveAccessToken?: string
+  publicOrigin?: string
 ): Promise<{
   answer: string;
   tools: string[];
@@ -755,7 +761,7 @@ async function runAgent(
   const thinkParts: string[] = [];
   const codesRun: string[] = [];
   const notebooks: ColabNotebookLink[] = [];
-  const colabFeatureEnabled = mode === "obedient" && Boolean(colabStorageMode && isExplicitColabRequest(userMessage));
+  const colabFeatureEnabled = mode === "obedient" && isExplicitColabRequest(userMessage);
   const activeTools = colabFeatureEnabled
     ? TOOLS
     : TOOLS.filter((tool) => tool?.function?.name !== "create_colab_notebook");
@@ -768,9 +774,7 @@ async function runAgent(
     {
       role: "system",
       content: modePrompt + (colabFeatureEnabled
-        ? "\n\nدر رابط پنل ابزار ساخت notebook در Colab فعال است. اگر کاربر درخواست صریح Colab دارد، notebook کامل با create_colab_notebook بساز و آن را اجرا نکن. پس از موفقیت لینک را گزارش کن و برای همان درخواست ابزار ساخت را دوباره صدا نزن. محل ذخیرهٔ انتخاب‌شده: " +
-          (colabStorageMode === "drive" ? "Google Drive خصوصی؛ فقط برای این notebook مجوز drive.file دارد" : "لینک عمومی موقت؛ کد برای هرکس که URL را دارد قابل مشاهده است") +
-          ". هرگز credential یا API token را در سلول‌ها جاسازی نکن."
+        ? "\n\nدر این پنل روش Colab فقط ساخت notebook و لینک عمومی موقت با TTL برابر ۲۴ ساعت است؛ هرکس URL را داشته باشد تا زمان انقضا محتوای notebook را می‌بیند. اگر کاربر نسخه‌ای در Drive می‌خواهد، پس از بازشدن notebook در Colab راهنمایی‌اش کن خودش از File → Copy to Drive / Save a copy in Drive استفاده کند؛ این کار با حساب کاربر داخل Colab انجام می‌شود و Worker نه به Drive وصل می‌شود و نه فایل را آنجا آپلود می‌کند. نسخهٔ ذخیره‌شده در Drive به انقضای لینک موقت Worker وابسته نیست. اگر کاربر لینک عمومی موقت را نمی‌خواهد، خصوصی‌بودن را الزام کرده یا آپلود مستقیم Worker را خواسته، ابزار ساخت را اجرا نکن و محدودیت را شفاف بگو. ابزار فقط notebook و لینک می‌سازد؛ هیچ سلولی را اجرا نکن. هرگز credential یا API token را در سلول‌ها جاسازی نکن."
         : ""),
     },
     ...history,
@@ -855,18 +859,15 @@ async function runAgent(
         } else if (name === "web_search") {
           result = await runWebSearch(env, args.query);
         } else if (name === "create_colab_notebook") {
-          if (mode !== "obedient" || !colabStorageMode || !publicOrigin) {
-            result = { ok: false, error: "Colab notebook generation is available only in obedient mode and when storage is selected." };
+          if (mode !== "obedient" || !publicOrigin) {
+            result = { ok: false, error: "Colab notebook generation is available only in obedient mode." };
+          } else if (colabRequestMismatch(userMessage)) {
+            result = { ok: false, error: colabRequestMismatch(userMessage) };
+          } else if (notebooks.length > 0) {
+            result = { ok: false, error: "Only one Colab notebook may be created per request." };
           } else {
-            const mismatch = colabStorageMismatch(userMessage, colabStorageMode);
-            if (mismatch) {
-              result = { ok: false, error: mismatch };
-            } else if (notebooks.length > 0) {
-              result = { ok: false, error: "Only one Colab notebook may be created per request." };
-            } else {
-              result = await createColabNotebook(env, args, colabStorageMode, publicOrigin, driveAccessToken);
-              if (result?.ok && result.notebook) notebooks.push(result.notebook);
-            }
+            result = await createColabNotebook(env, args, publicOrigin);
+            if (result?.ok && result.notebook) notebooks.push(result.notebook);
           }
         } else if (name === "translate") {
           result = await runTranslate(env, args.text, args.target_lang);
@@ -1077,24 +1078,12 @@ export default {
         : requestedMode === "obedient"
           ? "obedient"
           : "normal";
-      const requestedColabStorage = String(body.colab_storage ?? "");
-      const colabStorageMode: ColabStorageMode | undefined =
-        requestedColabStorage === "public" || requestedColabStorage === "drive"
-          ? requestedColabStorage
-          : undefined;
-      const authorization = request.headers.get("Authorization")?.trim() ?? "";
-      const bearerMatch = /^Bearer\s+([A-Za-z0-9._~+/=-]{20,10000})$/i.exec(authorization);
-      const driveAccessToken = mode === "obedient" && isExplicitColabRequest(message) && colabStorageMode === "drive"
-        ? bearerMatch?.[1]
-        : undefined;
       const { answer, tools, thinking, codes, notebooks } = await runAgent(
         env,
         message,
         history,
         mode,
-        colabStorageMode,
-        url.origin,
-        driveAccessToken
+        url.origin
       );
       return Response.json(
         { answer, tools, mode, thinking, codes, notebooks },
@@ -1118,9 +1107,10 @@ export default {
 
     // --- ۴) پنل تست وب ---
     if (url.pathname === "/panel" && request.method === "GET") {
-      const panelHtml = PANEL_HTML
-        .replace("__GOOGLE_OAUTH_CLIENT_ID_JSON__", JSON.stringify(env.GOOGLE_OAUTH_CLIENT_ID ?? ""))
-        .replace("__COLAB_PUBLIC_READY_JSON__", JSON.stringify(Boolean(env.COLAB_STORE)));
+      const panelHtml = PANEL_HTML.replace(
+        "__COLAB_PUBLIC_READY_JSON__",
+        JSON.stringify(Boolean(env.COLAB_STORE))
+      );
       return new Response(panelHtml, {
         headers: {
           ...cors,
