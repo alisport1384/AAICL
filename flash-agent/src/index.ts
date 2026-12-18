@@ -14,6 +14,8 @@ export interface Env {
 
 const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
 const EMBEDDING_MODEL = "@cf/baai/bge-m3"; // چندزبانه، ۱۰۲۴ بُعد
+const VISION_MODEL = "@cf/moondream/moondream3.1-9B-A2B";
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 // ---------- ابزارهایی که مدل می‌تونه صدا بزنه ----------
 const TOOLS: any[] = [
@@ -861,6 +863,58 @@ export default {
         { ok: true, inserted: vectors.length },
         { headers: cors }
       );
+    }
+
+    // --- تحلیل تصویر مخصوص پنل تست؛ داده فقط به Workers AI فرستاده می‌شود ---
+    if (url.pathname === "/analyze-image" && request.method === "POST") {
+      const respond = (payload: unknown, status = 200) =>
+        Response.json(payload, { status, headers: { "cache-control": "no-store" } });
+      if (request.headers.get("Origin") !== url.origin) {
+        return respond({ error: "درخواست باید از همان مبدأ پنل ارسال شود." }, 403);
+      }
+      const body = (await request.json().catch(() => null)) as any;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return respond({ error: "بدنهٔ JSON نامعتبر است." }, 400);
+      }
+
+      const question = typeof body.question === "string" ? body.question.trim() : "";
+      if (!question) return respond({ error: "پرسش دربارهٔ تصویر خالی است." }, 400);
+      if (question.length > 4000) return respond({ error: "پرسش از سقف ۴٬۰۰۰ نویسه بیشتر است." }, 413);
+      if (typeof body.image !== "string") return respond({ error: "تصویر ارسال نشده است." }, 400);
+
+      const image = body.image;
+      if (image.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32) {
+        return respond({ error: "اندازهٔ تصویر از سقف ۳ MiB بیشتر است." }, 413);
+      }
+      const imageMatch = /^data:(image\/(?:jpeg|png|webp));base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/.exec(image);
+      if (!imageMatch || !imageMatch[2]) {
+        return respond({ error: "فقط تصویر JPG، PNG یا WebP معتبر پذیرفته می‌شود." }, 400);
+      }
+      const base64 = imageMatch[2];
+      const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+      const imageBytes = Math.floor(base64.length * 3 / 4) - padding;
+      if (imageBytes <= 0) return respond({ error: "فایل تصویر خالی است." }, 400);
+      if (imageBytes > MAX_IMAGE_BYTES) {
+        return respond({ error: "اندازهٔ تصویر از سقف ۳ MiB بیشتر است." }, 413);
+      }
+
+      let result: any;
+      try {
+        result = await env.AI.run(VISION_MODEL, {
+          task: "query",
+          image,
+          question,
+          reasoning: false,
+          max_tokens: 512,
+          temperature: 0.2,
+        } as any) as any;
+      } catch {
+        return respond({ error: "تحلیل تصویر با Workers AI ناموفق بود؛ دوباره تلاش کنید." }, 502);
+      }
+
+      const answer = typeof result?.answer === "string" ? result.answer.trim() : "";
+      if (!answer) return respond({ error: "مدل برای این تصویر پاسخی برنگرداند." }, 502);
+      return respond({ answer, model: VISION_MODEL });
     }
 
     // --- ۲) چت با ایجنت (با تاریخچه مکالمه) ---

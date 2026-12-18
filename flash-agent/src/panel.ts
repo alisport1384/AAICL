@@ -1,7 +1,7 @@
 // پنل تست — HTML ساده بدون وابستگی خارجی
 // داخل Worker سرو می‌شه: GET /panel
 // امکانات: چت با تاریخچه، کپی/ویرایش/بازارسال پیام، سه حالت (نرمال/مخالف/مطیع),
-//          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری
+//          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری، تحلیل تصویر
 export const PANEL_HTML = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -88,6 +88,22 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .chatrow { display: flex; gap: 8px; margin-top: 14px; }
   .chatrow input { flex: 1; }
   .chatrow button { margin-top: 0; }
+  .chatrow .image-attach-btn { margin-top: 0; white-space: nowrap; }
+  .image-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .image-input:focus + .chatrow { outline: 2px solid #7dd3fc; }
+  .image-preview { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 9px; background: #0f172a; border: 1px solid #475569; border-radius: 10px; }
+  .image-preview[hidden] { display: none !important; }
+  .image-preview img { width: 58px; height: 58px; object-fit: cover; border-radius: 7px; background: #1e293b; }
+  .image-preview-info { flex: 1; min-width: 0; }
+  .image-preview-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e2e8f0; font-size: 12px; }
+  .image-marker { color: #7dd3fc; font-size: 11px; margin-bottom: 4px; }
+  .mode-badge.image-analysis { background: #0f766e; }
+  @media (max-width: 560px) {
+    .chatrow { flex-wrap: wrap; }
+    .chatrow input { flex-basis: 100%; }
+    .chatrow button { flex: 1; }
+    .image-preview { align-items: flex-start; flex-wrap: wrap; }
+  }
   .chathdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: #94a3b8; flex-wrap: wrap; }
   .modes { display: flex; gap: 6px; }
   .mode-btn {
@@ -156,10 +172,21 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <span>✏️ در حال ویرایش یک پیام هستی — متن رو تغییر بده و «ارسال» بزن (پیام‌های بعدی حذف می‌شن)</span>
       <button class="linkbtn" onclick="cancelEdit()">انصراف</button>
     </div>
+    <input id="image-file" class="image-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="انتخاب تصویر برای تحلیل">
     <div class="chatrow">
-      <input id="chat-in" type="text" placeholder="مثلاً: قوانین مرجوعی چیه؟" onkeydown="if(event.key==='Enter')sendChat()">
+      <input id="chat-in" type="text" placeholder="متن یا پرسش دربارهٔ تصویر..." onkeydown="if(event.key==='Enter')sendChat()">
+      <button class="btn alt image-attach-btn" id="attach-image-btn" type="button" onclick="chooseImage()">📷 تصویر</button>
       <button class="btn" id="chat-btn" onclick="sendChat()">ارسال</button>
     </div>
+    <div class="image-preview" id="image-preview" hidden>
+      <img id="image-preview-img" alt="پیش‌نمایش تصویر انتخاب‌شده">
+      <div class="image-preview-info">
+        <div class="image-marker">تصویر برای تحلیل</div>
+        <div class="image-preview-name" id="image-preview-name"></div>
+      </div>
+      <button class="actbtn" id="remove-image-btn" type="button" onclick="removeSelectedImage()">حذف تصویر</button>
+    </div>
+    <div class="hint" id="image-status" role="status" aria-live="polite">JPG، PNG یا WebP تا ۳ MiB؛ برای تحلیل، پرسش خود را هم بنویسید.</div>
     <div class="hint">
       <b>حالت‌ها:</b>
       <span style="color:#38bdf8">نرمال</span> = دستیار عادی ·
@@ -231,6 +258,78 @@ var BASE = "";
 
 function $(id) { return document.getElementById(id); }
 
+// ---------- انتخاب و پیش‌نمایش تصویر (فقط در حافظهٔ همین صفحه) ----------
+var IMAGE_HELP = "JPG، PNG یا WebP تا ۳ MiB؛ برای تحلیل، پرسش خود را هم بنویسید.";
+var IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+var MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+var selectedImage = null;
+var imageReadToken = 0;
+
+function setImageStatus(text, isError) {
+  var status = $("image-status");
+  status.textContent = text;
+  status.classList.toggle("err", Boolean(isError));
+}
+
+function chooseImage() {
+  if ($("chat-btn").disabled) return;
+  $("image-file").click();
+}
+
+function showSelectedImage(file, dataUrl) {
+  selectedImage = { dataUrl: dataUrl, type: file.type, name: file.name, size: file.size };
+  $("image-preview-img").src = dataUrl;
+  $("image-preview-name").textContent = file.name;
+  $("image-preview").hidden = false;
+  setImageStatus("تصویر انتخاب شد؛ پرسش خود را بنویسید و ارسال کنید.", false);
+}
+
+function removeSelectedImage() {
+  imageReadToken++;
+  selectedImage = null;
+  $("image-file").value = "";
+  $("image-preview-img").removeAttribute("src");
+  $("image-preview-name").textContent = "";
+  $("image-preview").hidden = true;
+  setImageStatus(IMAGE_HELP, false);
+}
+
+$("image-file").addEventListener("change", function () {
+  var input = $("image-file");
+  var file = input.files && input.files[0];
+  input.value = "";
+  if (!file) return;
+
+  var token = ++imageReadToken;
+  if (IMAGE_TYPES.indexOf(file.type) < 0) {
+    setImageStatus("فقط فایل JPG، PNG یا WebP پشتیبانی می‌شود.", true);
+    return;
+  }
+  if (!file.size) {
+    setImageStatus("فایل تصویر خالی است.", true);
+    return;
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    setImageStatus("اندازهٔ تصویر باید حداکثر ۳ MiB باشد.", true);
+    return;
+  }
+
+  var reader = new FileReader();
+  reader.onerror = function () {
+    if (token === imageReadToken) setImageStatus("خواندن فایل تصویر ناموفق بود.", true);
+  };
+  reader.onload = function () {
+    if (token !== imageReadToken) return;
+    var dataUrl = typeof reader.result === "string" ? reader.result : "";
+    if (!dataUrl.startsWith("data:" + file.type + ";base64,")) {
+      setImageStatus("تبدیل تصویر به قالب قابل ارسال ناموفق بود.", true);
+      return;
+    }
+    showSelectedImage(file, dataUrl);
+  };
+  reader.readAsDataURL(file);
+});
+
 // تب‌ها
 document.querySelectorAll("nav button").forEach(function (b) {
   b.onclick = function () {
@@ -294,7 +393,17 @@ try {
 } catch (e) { chatLog = []; }
 
 function saveHistory() {
-  try { localStorage.setItem("flash_history", JSON.stringify(chatLog.slice(-40))); } catch (e) {}
+  try {
+    var persisted = chatLog.slice(-40).map(function (entry) {
+      if (!entry || typeof entry !== "object") return entry;
+      var copy = {};
+      Object.keys(entry).forEach(function (key) {
+        if (key !== "imageData" && key !== "imageType" && key !== "imageName" && key !== "imageSize") copy[key] = entry[key];
+      });
+      return copy;
+    });
+    localStorage.setItem("flash_history", JSON.stringify(persisted));
+  } catch (e) {}
   updateHistInfo();
 }
 function updateHistInfo() {
@@ -334,6 +443,20 @@ function appendEntry(m, i) {
 
   var wrap = document.createElement("div");
   wrap.className = "msg-wrap " + (m.role === "user" ? "user" : "bot");
+
+  if (m.role === "assistant" && m.imageAnalysis) {
+    var imageBadge = document.createElement("span");
+    imageBadge.className = "mode-badge image-analysis";
+    imageBadge.textContent = "🖼 تحلیل تصویر";
+    wrap.appendChild(imageBadge);
+  }
+
+  if (m.role === "user" && m.hasImage) {
+    var imageLabel = document.createElement("div");
+    imageLabel.className = "image-marker";
+    imageLabel.textContent = "📷 تصویر پیوست‌شده";
+    wrap.appendChild(imageLabel);
+  }
 
   if (m.role === "assistant" && (m.mode === "skeptic" || m.mode === "obedient")) {
     var mb = document.createElement("span");
@@ -434,6 +557,20 @@ function editMsg(i) {
   editIndex = i;
   $("chat-in").value = String(chatLog[i].content);
   $("edit-bar").style.display = "flex";
+  if (chatLog[i].hasImage) {
+    if (chatLog[i].imageData && chatLog[i].imageType) {
+      showSelectedImage({
+        name: chatLog[i].imageName || "image",
+        type: chatLog[i].imageType,
+        size: chatLog[i].imageSize || 0
+      }, chatLog[i].imageData);
+    } else {
+      removeSelectedImage();
+      setImageStatus("تصویر پیام قبلی در مرورگر ذخیره نشده؛ برای ارسال دوباره، آن را مجدداً انتخاب کنید.", true);
+    }
+  } else if (selectedImage) {
+    removeSelectedImage();
+  }
   $("chat-in").focus();
 }
 function cancelEdit() {
@@ -448,58 +585,119 @@ async function regenMsg(i) {
   var lastUser = i - 1;
   while (lastUser >= 0 && chatLog[lastUser].role !== "user") lastUser--;
   if (lastUser < 0) return;
-  var q = String(chatLog[lastUser].content);
+  var entry = chatLog[lastUser];
+  var q = String(entry.content);
+  var attachment = null;
+  if (entry.hasImage) {
+    if (entry.imageData && entry.imageType) {
+      attachment = {
+        dataUrl: entry.imageData,
+        type: entry.imageType,
+        name: entry.imageName || "image",
+        size: entry.imageSize || 0
+      };
+    } else if (selectedImage) {
+      attachment = selectedImage;
+    } else {
+      $("chat-in").value = q;
+      setImageStatus("برای بازارسال این پیام، تصویر را دوباره انتخاب کنید.", true);
+      $("image-file").click();
+      return;
+    }
+  }
   chatLog = chatLog.slice(0, lastUser);
   renderMsgs();
-  await sendText(q);
+  var sent = await sendText(q, attachment);
+  if (sent && attachment && selectedImage === attachment) removeSelectedImage();
 }
 
 // ---------- ارسال پیام ----------
 async function sendChat() {
   var input = $("chat-in");
   var text = input.value.trim();
-  if (!text) return;
+  var attachment = selectedImage;
+  if (!text) {
+    if (attachment) setImageStatus("برای تحلیل تصویر، پرسش خود را هم وارد کنید.", true);
+    return;
+  }
   if (editIndex !== null) {
     chatLog = chatLog.slice(0, editIndex);
     editIndex = null;
     $("edit-bar").style.display = "none";
     input.value = "";
   }
-  await sendText(text);
+  var sent = await sendText(text, attachment);
+  if (sent && attachment && selectedImage === attachment) removeSelectedImage();
 }
 
-async function sendText(text) {
+async function sendText(text, imageAttachment) {
   var btn = $("chat-btn");
   var input = $("chat-in");
+  var hasImage = Boolean(imageAttachment && imageAttachment.dataUrl);
   btn.disabled = true;
+  $("attach-image-btn").disabled = true;
+  $("remove-image-btn").disabled = true;
 
-  chatLog.push({ role: "user", content: text });
+  var userEntry = { role: "user", content: text };
+  if (hasImage) {
+    userEntry.hasImage = true;
+    userEntry.imageData = imageAttachment.dataUrl;
+    userEntry.imageType = imageAttachment.type;
+    userEntry.imageName = imageAttachment.name;
+    userEntry.imageSize = imageAttachment.size;
+  }
+  chatLog.push(userEntry);
   renderMsgs();
 
   // پیام موقت در حال فکر کردن
-  var pendingWrap = appendEntry({ role: "assistant", content: "در حال فکر کردن..." }, -1);
+  var pendingWrap = appendEntry({ role: "assistant", content: hasImage ? "در حال تحلیل تصویر..." : "در حال فکر کردن..." }, -1);
   var pendingBubble = pendingWrap.querySelector(".msg");
 
   try {
-    var hist = chatLog.slice(0, chatLog.length - 1).slice(-16);
-    var j = await post("/chat", { message: text, history: hist, mode: mode }, btn, "ارسال...");
+    var hist = hasImage ? [] : chatLog.slice(0, chatLog.length - 1).slice(-16)
+      .filter(function (entry) {
+        return entry && (entry.role === "user" || entry.role === "assistant") && typeof entry.content === "string";
+      })
+      .map(function (entry) {
+        return {
+          role: entry.role,
+          content: entry.role === "user" && entry.hasImage
+            ? "پرسش قبلی دربارهٔ تصویر پیوست‌شده: " + entry.content
+            : entry.content
+        };
+      });
+    var j = hasImage
+      ? await post("/analyze-image", { question: text, image: imageAttachment.dataUrl }, btn, "تحلیل تصویر...")
+      : await post("/chat", { message: text, history: hist, mode: mode }, btn, "ارسال...");
     var answer = j.answer || "(جواب خالی)";
-    chatLog.push({
-      role: "assistant",
-      content: answer,
-      tools: j.tools || [],
-      mode: j.mode || mode,
-      thinking: j.thinking || ""
-    });
+    if (hasImage) {
+      delete userEntry.imageData;
+      delete userEntry.imageType;
+      delete userEntry.imageName;
+      delete userEntry.imageSize;
+    }
+    var assistantEntry = { role: "assistant", content: answer };
+    if (hasImage) {
+      assistantEntry.imageAnalysis = true;
+    } else {
+      assistantEntry.tools = j.tools || [];
+      assistantEntry.mode = j.mode || mode;
+      assistantEntry.thinking = j.thinking || "";
+    }
+    chatLog.push(assistantEntry);
     saveHistory();
     renderMsgs();
+    return true;
   } catch (e) {
     pendingBubble.textContent = "❌ " + e.message;
     pendingBubble.classList.add("err");
     var acts = pendingWrap.querySelector(".actions");
     if (acts) acts.remove();
+    return false;
   } finally {
     btn.disabled = false;
+    $("attach-image-btn").disabled = false;
+    $("remove-image-btn").disabled = false;
     input.focus();
   }
 }

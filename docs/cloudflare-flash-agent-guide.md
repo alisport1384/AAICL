@@ -15,6 +15,7 @@
 | وضعیت اتصال سرویس‌ها | ✅ فقط‌خواندنی؛ تب وضعیت در پنل + `GET /connection-status` |
 | ایندکس Vectorize (`flash-docs`) | ✅ ۱۰۲۴ بُعد، cosine |
 | چت + حافظه مکالمه | ✅ تاریخچه در مرورگر + ارسال به سرور |
+| تحلیل تصویر در پنل تست | ✅ Workers AI Moondream 3.1؛ JPG/PNG/WebP تا ۳ MiB |
 | دو سطح برخورد (نرمال / مخالف) | ✅ با toggle در پنل |
 | اکشن‌های پیام (کپی/ویرایش/بازارسال) | ✅ hover روی هر پیام |
 | نمایش تفکر مدل (reasoning) | ✅ بخش جمع‌شونده 💭 |
@@ -51,6 +52,7 @@
 Cloudflare Worker (رایگان — ۱۰۰K درخواست/روز)
    │
    ├──► Workers AI: @cf/zai-org/glm-4.7-flash   ← مغز ایجنت + ترجمه + تفکر
+   ├──► Workers AI: @cf/moondream/moondream3.1-9B-A2B ← تحلیل تصویر فقط در پنل تست
    ├──► Workers AI: @cf/baai/bge-m3             ← embedding چندزبانه (۱۰۲۴ بُعد)
    ├──► Vectorize                                ← دیتابیس وکتوری RAG
    ├──► لایه ۱: EdgeSearch (جستجوی رایگان خودی)
@@ -90,6 +92,7 @@ npx wrangler deploy
 | متد | مسیر | بدنه | توضیح |
 |---|---|---|---|
 | POST | `/chat` | `{message, history?, mode?}` | چت ایجنت — خروجی: `answer, tools, mode, thinking, codes` |
+| POST | `/analyze-image` | `{question, image}` | تحلیل تصویر فقط از مبدأ همان پنل؛ `image` یک data URI از JPG/PNG/WebP با سقف ۳ MiB است |
 | POST | `/ingest` | `{text, source}` | ذخیره سند در RAG |
 | POST | `/translate` | `{text, target_lang}` | ترجمه مستقیم (بدون فیلتر زبانی) |
 | GET | `/panel` | — | پنل تست وب |
@@ -119,6 +122,7 @@ curl -X POST .../chat -H "Content-Type: application/json" -d '{
   - پیام کاربر: `کپی` + `✏️ ویرایش` (ویرایش = حذف اون پیام و بعدی‌ها + ارسال نسخه جدید)
   - پیام ایجنت: `کپی` + `↻ بازارسال` (تولید دوباره جواب)
   - جواب‌های ایجنت بخش **«💭 تفکر مدل»** جمع‌شونده دارن و پیام‌های سطح مخالف نشانگر قرمز **«🔍 بررسی ادعا»**
+- **تحلیل تصویر در تب چت:** فایل JPG، PNG یا WebP حداکثر ۳ MiB را پیوست کنید، پرسش را بنویسید و ارسال بزنید؛ Worker تصویر را به مدل `@cf/moondream/moondream3.1-9B-A2B` در Workers AI می‌فرستد. برنامه تصویر را در Worker یا Vectorize ذخیره نمی‌کند؛ دادهٔ تصویر برای پیش‌نمایش و درخواست موقتاً در حافظهٔ صفحه می‌ماند، پس از پاسخ موفق از وضعیت چت حذف می‌شود و در `localStorage` نوشته نمی‌شود. تاریخچه فقط نشانگر پیوست را نگه می‌دارد؛ برای ویرایش یا بازارسال، تصویر را دوباره پیوست کنید.
 - **تب اسناد:** ذخیره سند در RAG
 - **تب ترجمه:** با انتخاب زبان مقصد
 - **تب تست RAG:** جستجوی مستقیم با نمایش امتیاز
@@ -258,6 +262,7 @@ web_search
 ## ۱۱. منابع
 
 - مدل GLM-4.7-Flash: https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/
+- مدل Moondream 3.1 برای تحلیل تصویر: https://developers.cloudflare.com/ai/models/@cf/moondream/moondream3.1-9B-A2B/
 - قیمت Workers AI: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - bge-m3: https://developers.cloudflare.com/workers-ai/models/bge-m3/
 - Vectorize: https://developers.cloudflare.com/vectorize/platform/pricing/
