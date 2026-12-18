@@ -1,7 +1,7 @@
 // پنل تست — HTML ساده بدون وابستگی خارجی
 // داخل Worker سرو می‌شه: GET /panel
 // امکانات: چت با تاریخچه، کپی/ویرایش/بازارسال پیام، سه حالت (نرمال/مخالف/مطیع),
-//          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری، تحلیل تصویر
+//          ذخیره سند RAG، ترجمه، تست جستجوی وکتوری، تحلیل و ساخت تصویر
 export const PANEL_HTML = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -98,6 +98,11 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .image-preview-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e2e8f0; font-size: 12px; }
   .image-marker { color: #7dd3fc; font-size: 11px; margin-bottom: 4px; }
   .mode-badge.image-analysis { background: #0f766e; }
+  .image-gen-result { margin-top: 14px; }
+  .image-gen-result[hidden] { display: none !important; }
+  .image-gen-preview { display: block; max-width: 100%; max-height: 640px; margin: 0 auto; object-fit: contain; border-radius: 12px; background: #0f172a; }
+  .image-gen-download { display: inline-block; text-decoration: none; }
+  .image-gen-download[hidden] { display: none !important; }
   @media (max-width: 560px) {
     .chatrow { flex-wrap: wrap; }
     .chatrow input { flex-basis: 100%; }
@@ -145,11 +150,12 @@ export const PANEL_HTML = `<!DOCTYPE html>
 <div class="wrap">
   <header>
     <h1><span class="badge-live">LIVE</span> پنل تست ایجنت Flash</h1>
-    <p>ایجنت فارسی · پاسخ‌گویی، دانش، ترجمه و اجرای کد</p>
+    <p>ایجنت فارسی · پاسخ‌گویی، دانش، ترجمه، اجرای کد و تصویر</p>
   </header>
 
   <nav>
     <button class="active" data-tab="chat">💬 چت</button>
+    <button data-tab="image-gen">🎨 ساخت تصویر</button>
     <button data-tab="docs">📚 اسناد (RAG)</button>
     <button data-tab="translate">🌐 ترجمه</button>
     <button data-tab="rag">🔍 تست جستجوی وکتوری</button>
@@ -193,6 +199,19 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <span style="color:#f87171">🔍 مخالف</span> = ادعاها را با شواهد بررسی می‌کند ·
       <span style="color:#c4b5fd">🤝 مطیع</span> = دستور روشن را دقیق اجرا می‌کند و نتیجه و علت را می‌گوید؛ همچنان در محدودهٔ دسترسی‌ها و تأییدهای لازم.
       روی هر پیام ماوس ببر تا دکمه‌های کپی/ویرایش/بازارسال ظاهر بشه.
+    </div>
+  </section>
+
+  <!-- ساخت تصویر -->
+  <section class="card" id="tab-image-gen">
+    <label for="image-gen-prompt">توصیف تصویری که می‌خواهید ساخته شود</label>
+    <textarea id="image-gen-prompt" rows="5" maxlength="2048" placeholder="مثلاً: A cozy cabin beside a lake at sunset, cinematic lighting"></textarea>
+    <div class="hint">حداکثر ۲٬۰۴۸ نویسه. تصویر خروجی فقط در همین صفحه نمایش داده می‌شود؛ برای نگهداری آن را دانلود کنید.</div>
+    <button class="btn alt" id="image-gen-btn" type="button" onclick="generateImage()">🎨 ساخت تصویر</button>
+    <div id="image-gen-status" class="result" role="status" aria-live="polite">پرامپت را وارد کنید.</div>
+    <div id="image-gen-result" class="image-gen-result" hidden>
+      <img id="image-gen-preview" class="image-gen-preview" alt="تصویر ساخته‌شده با هوش مصنوعی">
+      <a id="image-gen-download" class="btn alt image-gen-download" href="" download="aaicl-generated.jpg" hidden>⬇ دانلود تصویر</a>
     </div>
   </section>
 
@@ -366,6 +385,60 @@ async function post(path, body, btn, busyTxt) {
     return j;
   } finally {
     loading(btn, false);
+  }
+}
+
+// ---------- ساخت تصویر ----------
+var generatedImageUrl = null;
+
+function clearGeneratedImage() {
+  if (generatedImageUrl) URL.revokeObjectURL(generatedImageUrl);
+  generatedImageUrl = null;
+  $("image-gen-preview").removeAttribute("src");
+  $("image-gen-download").removeAttribute("href");
+  $("image-gen-download").hidden = true;
+  $("image-gen-result").hidden = true;
+}
+
+async function generateImage() {
+  var prompt = $("image-gen-prompt").value.trim();
+  var status = $("image-gen-status");
+  status.classList.remove("err");
+  if (!prompt) {
+    status.textContent = "توصیف تصویر خالی است.";
+    status.classList.add("err");
+    $("image-gen-prompt").focus();
+    return;
+  }
+  if (prompt.length > 2048) {
+    status.textContent = "توصیف تصویر حداکثر ۲٬۰۴۸ نویسه باشد.";
+    status.classList.add("err");
+    return;
+  }
+
+  clearGeneratedImage();
+  status.textContent = "در حال ساخت تصویر...";
+  try {
+    var j = await post("/generate-image", { prompt: prompt }, $("image-gen-btn"), "در حال ساخت...");
+    var imageData = typeof j.image === "string" ? j.image : "";
+    var match = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(imageData);
+    if (!match) throw new Error("پاسخ تصویر در قالب معتبر نبود.");
+
+    var binary = atob(match[1]);
+    if (!binary.length) throw new Error("تصویر خروجی خالی است.");
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var blob = new Blob([bytes], { type: "image/jpeg" });
+    generatedImageUrl = URL.createObjectURL(blob);
+    $("image-gen-preview").src = generatedImageUrl;
+    $("image-gen-download").href = generatedImageUrl;
+    $("image-gen-download").hidden = false;
+    $("image-gen-result").hidden = false;
+    status.textContent = "تصویر آماده است؛ برای ذخیره روی «دانلود تصویر» بزنید.";
+  } catch (e) {
+    clearGeneratedImage();
+    status.textContent = "❌ " + String(e.message || e);
+    status.classList.add("err");
   }
 }
 

@@ -16,6 +16,9 @@ const LLM_MODEL = "@cf/zai-org/glm-4.7-flash";
 const EMBEDDING_MODEL = "@cf/baai/bge-m3"; // چندزبانه، ۱۰۲۴ بُعد
 const VISION_MODEL = "@cf/moondream/moondream3.1-9B-A2B";
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const IMAGE_GENERATION_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+const MAX_IMAGE_PROMPT_CHARS = 2048;
+const MAX_GENERATED_IMAGE_CHARS = 12 * 1024 * 1024;
 
 // ---------- ابزارهایی که مدل می‌تونه صدا بزنه ----------
 const TOOLS: any[] = [
@@ -915,6 +918,39 @@ export default {
       const answer = typeof result?.answer === "string" ? result.answer.trim() : "";
       if (!answer) return respond({ error: "مدل برای این تصویر پاسخی برنگرداند." }, 502);
       return respond({ answer, model: VISION_MODEL });
+    }
+
+    // --- ساخت تصویر فقط در پنل تست ---
+    if (url.pathname === "/generate-image" && request.method === "POST") {
+      const respond = (payload: unknown, status = 200) =>
+        Response.json(payload, { status, headers: { "cache-control": "no-store" } });
+      if (request.headers.get("Origin") !== url.origin) {
+        return respond({ error: "درخواست باید از همان مبدأ پنل ارسال شود." }, 403);
+      }
+      const body = (await request.json().catch(() => null)) as any;
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return respond({ error: "بدنهٔ JSON نامعتبر است." }, 400);
+      }
+
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      if (!prompt) return respond({ error: "توصیف تصویر خالی است." }, 400);
+      if (prompt.length > MAX_IMAGE_PROMPT_CHARS) {
+        return respond({ error: "توصیف تصویر از سقف ۲٬۰۴۸ نویسه بیشتر است." }, 413);
+      }
+
+      let result: any;
+      try {
+        result = await env.AI.run(IMAGE_GENERATION_MODEL, { prompt, steps: 4 } as any) as any;
+      } catch {
+        return respond({ error: "ساخت تصویر با Workers AI ناموفق بود؛ دوباره تلاش کنید." }, 502);
+      }
+
+      const image = typeof result?.image === "string" ? result.image : "";
+      const validBase64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+      if (!image || image.length > MAX_GENERATED_IMAGE_CHARS || !validBase64.test(image)) {
+        return respond({ error: "مدل خروجی تصویر معتبری برنگرداند." }, 502);
+      }
+      return respond({ image: `data:image/jpeg;base64,${image}`, model: IMAGE_GENERATION_MODEL });
     }
 
     // --- ۲) چت با ایجنت (با تاریخچه مکالمه) ---
