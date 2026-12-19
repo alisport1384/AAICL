@@ -757,6 +757,37 @@ function colabRequestMismatch(text: string): string | null {
   return null;
 }
 
+// درخواست ساخت تصویر را از چت به‌صورت صریح تشخیص می‌دهیم؛ تحلیل پیوست تصویر مسیر جداگانه دارد.
+function isImageGenerationRequest(text: string): boolean {
+  const t = text.toLowerCase();
+  return /(?:عکس|تصویر|نقاشی|طرح|پوستر|illustration|image|picture|photo|draw|generate|create)\s*(?:از|برای|بساز|بکش|تولید|درست|کن|نشون|نمایش|ساخت|me|of|about|show|make|create)?/i.test(t)
+    && /(?:عکس|تصویر|نقاشی|طرح|پوستر|illustration|image|picture|photo|draw|generate|create)/i.test(t)
+    && /(?:بساز|بکش|تولید|درست کن|نشون بده|نمایش بده|به صورت|ساخت|ایجاد|draw|generate|create|show me|make me|as an image|in an image)/i.test(t);
+}
+
+async function makeImagePrompt(env: Env, requestText: string): Promise<string> {
+  const response = await env.AI.run(LLM_MODEL, {
+    messages: [
+      { role: "system", content: "Translate the user's image-generation request faithfully into one concise, concrete English prompt for a text-to-image model. Preserve every requested subject, action, emotion, relationship, timeframe, and visual intent. The main subject must appear first. Do not infer a religion, nationality, location, building, symbol, or setting from a person's gender or emotion. Do not substitute an unrelated subject or add flowers, mosques, minarets, religious symbols, animals, or extra people unless explicitly requested. For a romantic request, depict the stated person and tender romantic expression in an ordinary, non-religious setting; if a partner is not specified, do not invent a specific identity. Include only visual details implied by the request. Output only the prompt." },
+      { role: "user", content: requestText },
+    ],
+    // GLM-4.7-Flash enables hidden reasoning by default; with a small output
+    // budget it may spend every token thinking and return an empty visible answer.
+    chat_template_kwargs: { enable_thinking: false },
+    max_tokens: 512,
+    temperature: 0.1,
+  }) as any;
+  const message = response?.choices?.[0]?.message;
+  const rawContent = message?.content ?? response?.response ?? "";
+  const prompt = typeof rawContent === "string"
+    ? rawContent.trim()
+    : Array.isArray(rawContent)
+      ? rawContent.map((part: any) => typeof part?.text === "string" ? part.text : "").join(" ").trim()
+      : "";
+  if (!prompt) throw new Error("مدل نتوانست توصیف دقیق تصویر را بسازد.");
+  return prompt.slice(0, MAX_IMAGE_PROMPT_CHARS);
+}
+
 // ---------- لوپ اصلی ایجنت ----------
 async function runAgent(
   env: Env,
@@ -1012,6 +1043,7 @@ export default {
       "/ingest",
       "/analyze-image",
       "/generate-image",
+      "/transcribe",
       "/connection-status",
       "/debug-exec",
       "/debug-code",
@@ -1029,6 +1061,38 @@ export default {
     }
     if (isLongApiChat && !hasValidApiKey(request, url.pathname, env)) {
       return securityError("کلید API معتبر نیست.", 401, cors);
+    }
+
+    // --- تبدیل گفتار به متن برای گفتگوی صوتی فارسی (یک نوبت ضبط‌شده) ---
+    if (url.pathname === "/transcribe" && request.method === "POST") {
+      const respond = (payload: unknown, status = 200) =>
+        Response.json(payload, { status, headers: { ...cors, "cache-control": "no-store" } });
+      let form: FormData;
+      try { form = await request.formData(); } catch { return respond({ error: "فایل صوتی معتبر نیست." }, 400); }
+      const audio = form.get("audio");
+      if (!(audio instanceof File) || !audio.size) return respond({ error: "صدایی دریافت نشد." }, 400);
+      if (audio.size > 12 * 1024 * 1024) return respond({ error: "حداکثر اندازهٔ صدا ۱۲ MiB است." }, 413);
+      const contentType = audio.type || "audio/webm";
+      if (!contentType.startsWith("audio/")) return respond({ error: "قالب فایل باید صوتی باشد." }, 415);
+      try {
+        const bytes = new Uint8Array(await audio.arrayBuffer());
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+          binary += String.fromCharCode(...bytes.subarray(offset, Math.min(offset + 0x8000, bytes.length)));
+        }
+        const encodedAudio = btoa(binary);
+        const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", {
+          audio: encodedAudio,
+          task: "transcribe",
+          language: "fa",
+          vad_filter: true,
+        } as any) as any;
+        const transcript = String(result?.text ?? result?.transcription_info?.text ?? "").trim();
+        if (!transcript) return respond({ error: "گفتاری تشخیص داده نشد؛ دوباره ضبط کنید." }, 422);
+        return respond({ transcript, model: "@cf/openai/whisper-large-v3-turbo" });
+      } catch {
+        return respond({ error: "تبدیل صدا به متن ناموفق بود؛ دوباره تلاش کنید." }, 502);
+      }
     }
 
     // --- ۱) اضافه کردن سند به RAG ---
@@ -1128,10 +1192,14 @@ export default {
       }
 
       let result: any;
+      let translatedPrompt = "";
       try {
-        result = await env.AI.run(IMAGE_GENERATION_MODEL, { prompt, steps: 4 } as any) as any;
-      } catch {
-        return respond({ error: "ساخت تصویر با Workers AI ناموفق بود؛ دوباره تلاش کنید." }, 502);
+        // این endpoint هم از متن فارسی/طبیعی استفاده می‌کند؛ ارسال مستقیم متن خام به FLUX
+        // باعث افت درک موضوع می‌شود. مسیر چت و تب مستقل هر دو باید از prompt یکسان استفاده کنند.
+        translatedPrompt = await makeImagePrompt(env, prompt);
+        result = await env.AI.run(IMAGE_GENERATION_MODEL, { prompt: translatedPrompt, steps: 4 } as any) as any;
+      } catch (e: any) {
+        return respond({ error: `ساخت تصویر با Workers AI ناموفق بود: ${String(e?.message ?? "دوباره تلاش کنید.")}` }, 502);
       }
 
       const image = typeof result?.image === "string" ? result.image : "";
@@ -1160,6 +1228,20 @@ export default {
         : requestedMode === "obedient"
           ? "obedient"
           : "normal";
+      // درخواست صریح ساخت تصویر مستقیماً به مسیر image-generation می‌رود، نه چت متنی و function calling.
+      if (isImageGenerationRequest(message)) {
+        try {
+          const prompt = await makeImagePrompt(env, message);
+          const generated = await env.AI.run(IMAGE_GENERATION_MODEL, { prompt, steps: 4 } as any) as any;
+          const image = typeof generated?.image === "string" ? generated.image : "";
+          const valid = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+          if (!image || image.length > MAX_GENERATED_IMAGE_CHARS || !valid.test(image)) throw new Error("خروجی تصویر معتبر نبود.");
+          return Response.json({ answer: "تصویر بر اساس درخواست شما ساخته شد.", image: `data:image/jpeg;base64,${image}`, tools: ["generate_image"], mode, thinking: "", codes: [], notebooks: [] }, { headers: cors });
+        } catch (e: any) {
+          return Response.json({ error: `ساخت تصویر انجام نشد: ${String(e?.message ?? e)}` }, { status: 502, headers: cors });
+        }
+      }
+
       const { answer, tools, thinking, codes, notebooks } = await runAgent(
         env,
         message,

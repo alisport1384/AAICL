@@ -25,19 +25,32 @@ export const PANEL_HTML = `<!DOCTYPE html>
     display: inline-block; background: #059669; color: #fff; font-size: 11px;
     padding: 2px 10px; border-radius: 999px; margin-right: 6px; vertical-align: middle;
   }
-  nav { display: flex; gap: 8px; margin: 18px 0 14px; flex-wrap: wrap; justify-content: center; }
-  nav button {
-    background: #334155; color: #cbd5e1; border: 1px solid #475569;
-    padding: 9px 18px; border-radius: 10px; cursor: pointer; font-size: 14px; font-family: inherit;
-    transition: all .15s;
+  nav {
+    display: flex; gap: 6px; margin: 20px 0 14px; padding: 6px; flex-wrap: nowrap;
+    justify-content: flex-start; overflow-x: auto; scrollbar-width: thin;
+    border: 1px solid rgba(148,163,184,.14); border-radius: 15px;
+    background: rgba(15,23,42,.78); box-shadow: 0 10px 30px rgba(2,6,23,.22);
+    scroll-snap-type: x proximity;
   }
-  nav button:hover { background: #475569; }
-  nav button.active { background: #f97316; border-color: #f97316; color: #fff; font-weight: bold; }
+  nav button {
+    flex: 0 0 auto; white-space: nowrap; background: transparent; color: #94a3b8;
+    border: 1px solid transparent; padding: 10px 16px; border-radius: 10px; cursor: pointer;
+    font-size: 13px; font-family: inherit; transition: background .18s, color .18s, border-color .18s, transform .18s;
+    scroll-snap-align: center;
+  }
+  nav button:hover { background: rgba(51,65,85,.68); color: #e2e8f0; }
+  nav button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+  nav button.active { background: linear-gradient(135deg,#f97316,#ea580c); border-color: rgba(253,186,116,.55); color: #fff; font-weight: 700; box-shadow: 0 5px 16px rgba(249,115,22,.24); }
   .card {
-    background: #1e293b; border: 1px solid #334155; border-radius: 14px;
-    padding: 18px; display: none;
+    background: linear-gradient(145deg,rgba(30,41,59,.98),rgba(15,23,42,.96));
+    border: 1px solid rgba(148,163,184,.16); border-radius: 16px;
+    padding: 20px; display: none; box-shadow: 0 18px 44px rgba(2,6,23,.2);
+    animation: panel-in .18s ease-out;
   }
   .card.active { display: block; }
+  [hidden] { display: none !important; }
+  @keyframes panel-in { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   label { display: block; font-size: 13px; color: #94a3b8; margin: 10px 0 5px; }
   textarea, input, select {
     width: 100%; background: #0f172a; color: #e2e8f0; border: 1px solid #475569;
@@ -91,6 +104,12 @@ export const PANEL_HTML = `<!DOCTYPE html>
   .chatrow input { flex: 1; }
   .chatrow button { margin-top: 0; }
   .chatrow .image-attach-btn { margin-top: 0; white-space: nowrap; }
+  .voice-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding:10px; border:1px solid #334155; border-radius:10px; background:#0f172a; }
+  .voice-controls select { width:auto; min-width:180px; flex:1; }
+  .voice-controls button { margin:0; }
+  .voice-controls label { display:flex; align-items:center; gap:6px; margin:0; color:#cbd5e1; }
+  .voice-controls input[type=checkbox] { width:auto; }
+  #voice-status { flex-basis:100%; color:#94a3b8; font-size:11px; }
   .image-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .image-input:focus + .chatrow { outline: 2px solid #7dd3fc; }
   .image-preview { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 9px; background: #0f172a; border: 1px solid #475569; border-radius: 10px; }
@@ -163,18 +182,18 @@ export const PANEL_HTML = `<!DOCTYPE html>
     <p>ایجنت فارسی · پاسخ‌گویی، دانش، ترجمه، اجرای کد و تصویر</p>
   </header>
 
-  <nav>
-    <button class="active" data-tab="chat">💬 چت</button>
-    <button data-tab="image-gen">🎨 ساخت تصویر</button>
-    <button data-tab="docs">📚 اسناد (RAG)</button>
-    <button data-tab="translate">🌐 ترجمه</button>
-    <button data-tab="rag">🔍 تست جستجوی وکتوری</button>
-    <button data-tab="api">🔑 دریافت API</button>
-    <button data-tab="status">🔌 وضعیت اتصال</button>
+  <nav role="tablist" aria-label="بخش‌های پنل" aria-orientation="horizontal">
+    <button id="tab-btn-chat" class="active" role="tab" aria-selected="true" aria-controls="tab-chat" tabindex="0" data-tab="chat">💬 چت</button>
+    <button id="tab-btn-image-gen" role="tab" aria-selected="false" aria-controls="tab-image-gen" tabindex="-1" data-tab="image-gen">🎨 ساخت تصویر</button>
+    <button id="tab-btn-docs" role="tab" aria-selected="false" aria-controls="tab-docs" tabindex="-1" data-tab="docs">📚 اسناد</button>
+    <button id="tab-btn-translate" role="tab" aria-selected="false" aria-controls="tab-translate" tabindex="-1" data-tab="translate">🌐 ترجمه</button>
+    <button id="tab-btn-rag" role="tab" aria-selected="false" aria-controls="tab-rag" tabindex="-1" data-tab="rag">🔍 جستجوی وکتوری</button>
+    <button id="tab-btn-api" role="tab" aria-selected="false" aria-controls="tab-api" tabindex="-1" data-tab="api">🔑 API</button>
+    <button id="tab-btn-status" role="tab" aria-selected="false" aria-controls="tab-status" tabindex="-1" data-tab="status">🔌 وضعیت اتصال</button>
   </nav>
 
   <!-- چت -->
-  <section class="card active" id="tab-chat">
+  <section class="card active" id="tab-chat" role="tabpanel" aria-labelledby="tab-btn-chat" tabindex="0">
     <div class="chathdr">
       <div class="modes">
         <button class="mode-btn normal active" id="mode-normal" onclick="setMode('normal')">نرمال</button>
@@ -198,6 +217,13 @@ export const PANEL_HTML = `<!DOCTYPE html>
       <button class="btn alt image-attach-btn" id="attach-image-btn" type="button" onclick="chooseImage()">📷 تصویر</button>
       <button class="btn" id="chat-btn" onclick="sendChat()">ارسال</button>
     </div>
+    <div class="voice-controls" aria-label="گفتگوی صوتی">
+      <button class="btn alt" id="voice-record-btn" type="button" onclick="toggleVoiceRecording()">🎙 صحبت کن</button>
+      <label><input id="voice-auto-speak" type="checkbox"> پاسخ را با صدا بخوان</label>
+      <select id="voice-choice" aria-label="انتخاب صدای خروجی"><option>در حال بارگذاری صداها...</option></select>
+      <button class="actbtn" type="button" onclick="testSelectedVoice()">آزمایش صدا</button>
+      <div id="voice-status" role="status" aria-live="polite"></div>
+    </div>
     <div class="image-preview" id="image-preview" hidden>
       <img id="image-preview-img" alt="پیش‌نمایش تصویر انتخاب‌شده">
       <div class="image-preview-info">
@@ -206,18 +232,11 @@ export const PANEL_HTML = `<!DOCTYPE html>
       </div>
       <button class="actbtn" id="remove-image-btn" type="button" onclick="removeSelectedImage()">حذف تصویر</button>
     </div>
-    <div class="hint" id="image-status" role="status" aria-live="polite">JPG، PNG یا WebP تا ۳ MiB؛ برای تحلیل، پرسش خود را هم بنویسید.</div>
-    <div class="hint">
-      <b>حالت‌ها:</b>
-      <span style="color:#38bdf8">نرمال</span> = دستیار عادی ·
-      <span style="color:#f87171">🔍 مخالف</span> = ادعاها را با شواهد بررسی می‌کند ·
-      <span style="color:#c4b5fd">🤝 مطیع</span> = دستور روشن را دقیق اجرا می‌کند و نتیجه و علت را می‌گوید؛ همچنان در محدودهٔ دسترسی‌ها و تأییدهای لازم.
-      روی هر پیام ماوس ببر تا دکمه‌های کپی/ویرایش/بازارسال ظاهر بشه.
-    </div>
+    <div class="hint" id="image-status" role="status" aria-live="polite"></div>
   </section>
 
   <!-- ساخت تصویر -->
-  <section class="card" id="tab-image-gen">
+  <section class="card" id="tab-image-gen" role="tabpanel" aria-labelledby="tab-btn-image-gen" tabindex="0" hidden>
     <label for="image-gen-prompt">توصیف تصویری که می‌خواهید ساخته شود</label>
     <textarea id="image-gen-prompt" rows="5" maxlength="2048" placeholder="مثلاً: A cozy cabin beside a lake at sunset, cinematic lighting"></textarea>
     <div class="hint">حداکثر ۲٬۰۴۸ نویسه. تصویر خروجی فقط در همین صفحه نمایش داده می‌شود؛ برای نگهداری آن را دانلود کنید.</div>
@@ -230,7 +249,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   </section>
 
   <!-- اسناد -->
-  <section class="card" id="tab-docs">
+  <section class="card" id="tab-docs" role="tabpanel" aria-labelledby="tab-btn-docs" tabindex="0" hidden>
     <label>متن سند (قوانین، محصولات، دانشنامه...)</label>
     <textarea id="doc-text" rows="7" placeholder="متن سند رو اینجا بذار..."></textarea>
     <label>نام منبع (برای ردیابی)</label>
@@ -241,7 +260,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   </section>
 
   <!-- ترجمه -->
-  <section class="card" id="tab-translate">
+  <section class="card" id="tab-translate" role="tabpanel" aria-labelledby="tab-btn-translate" tabindex="0" hidden>
     <label>متن مبدأ</label>
     <textarea id="tr-in" rows="4" placeholder="متن برای ترجمه..."></textarea>
     <label>زبان مقصد</label>
@@ -261,7 +280,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   </section>
 
   <!-- تست RAG -->
-  <section class="card" id="tab-rag">
+  <section class="card" id="tab-rag" role="tabpanel" aria-labelledby="tab-btn-rag" tabindex="0" hidden>
     <label>عبارت جستجو (بدون ایجنت — مستقیم Vectorize)</label>
     <input id="rag-in" type="text" placeholder="مثلاً: شماره پشتیبانی چنده؟">
     <button class="btn" id="rag-btn" onclick="debugRag()">جستجو</button>
@@ -270,7 +289,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   </section>
 
   <!-- دریافت API -->
-  <section class="card" id="tab-api">
+  <section class="card" id="tab-api" role="tabpanel" aria-labelledby="tab-btn-api" tabindex="0" hidden>
     <label>آدرس endpoint چت (مسیر بلند)</label>
     <input id="api-url" type="text" readonly onclick="this.select()">
     <label>کلید(های) API — با هر کدام از این‌ها به تمام امکانات همین سرویس دسترسی دارید</label>
@@ -281,7 +300,7 @@ export const PANEL_HTML = `<!DOCTYPE html>
   </section>
 
   <!-- وضعیت اتصال، فقط خواندنی و بدون ورودی توکن -->
-  <section class="card" id="tab-status">
+  <section class="card" id="tab-status" role="tabpanel" aria-labelledby="tab-btn-status" tabindex="0" hidden>
     <div class="conn-toolbar">
       <div>
         <h2>وضعیت اتصال سرویس‌ها</h2>
@@ -376,15 +395,35 @@ $("image-file").addEventListener("change", function () {
   reader.readAsDataURL(file);
 });
 
-// تب‌ها
-document.querySelectorAll("nav button").forEach(function (b) {
-  b.onclick = function () {
-    document.querySelectorAll("nav button").forEach(function (x) { x.classList.remove("active"); });
-    document.querySelectorAll(".card").forEach(function (x) { x.classList.remove("active"); });
-    b.classList.add("active");
-    $("tab-" + b.dataset.tab).classList.add("active");
+// تب‌ها: جابه‌جایی با کلیدهای جهت‌دار مطابق الگوی ARIA
+document.querySelectorAll('[role="tablist"] [role="tab"]').forEach(function (b) {
+  function activateTab() {
+    document.querySelectorAll('[role="tablist"] [role="tab"]').forEach(function (x) {
+      var selected = x === b;
+      x.classList.toggle("active", selected);
+      x.setAttribute("aria-selected", selected ? "true" : "false");
+      x.tabIndex = selected ? 0 : -1;
+    });
+    document.querySelectorAll('[role="tabpanel"]').forEach(function (panel) {
+      var selected = panel.id === b.getAttribute("aria-controls");
+      panel.classList.toggle("active", selected);
+      panel.hidden = !selected;
+    });
     if (b.dataset.tab === "status") checkConnections();
-  };
+  }
+  b.addEventListener("click", activateTab);
+  b.addEventListener("keydown", function (event) {
+    var tabs = Array.from(document.querySelectorAll('[role="tablist"] [role="tab"]'));
+    var index = tabs.indexOf(b), next = index;
+    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    tabs[next].focus();
+    tabs[next].click();
+  });
 });
 
 function esc(s) {
@@ -517,7 +556,7 @@ function saveHistory() {
       if (!entry || typeof entry !== "object") return entry;
       var copy = {};
       Object.keys(entry).forEach(function (key) {
-        if (key !== "imageData" && key !== "imageType" && key !== "imageName" && key !== "imageSize") copy[key] = entry[key];
+        if (key !== "generatedImage" && key !== "imageData" && key !== "imageType" && key !== "imageName" && key !== "imageSize") copy[key] = entry[key];
       });
       return copy;
     });
@@ -614,6 +653,20 @@ function appendEntry(m, i) {
     bubble.appendChild(tw);
   }
   wrap.appendChild(bubble);
+
+  if (m.role === "assistant" && typeof m.generatedImage === "string" && /^data:image[/]jpeg;base64,/.test(m.generatedImage)) {
+    var generatedImg = document.createElement("img");
+    generatedImg.src = m.generatedImage;
+    generatedImg.alt = "تصویر تولیدشده بر اساس درخواست";
+    generatedImg.style.cssText = "display:block;max-width:min(100%,520px);max-height:520px;border-radius:12px;margin-top:10px";
+    wrap.appendChild(generatedImg);
+    var download = document.createElement("a");
+    download.href = m.generatedImage;
+    download.download = "generated-image.jpg";
+    download.className = "actbtn";
+    download.textContent = "دانلود تصویر";
+    wrap.appendChild(download);
+  }
 
   if (m.role === "assistant" && Array.isArray(m.notebooks)) {
     m.notebooks.forEach(function (notebook) {
@@ -782,6 +835,131 @@ async function regenMsg(i) {
   if (sent && attachment && selectedImage === attachment) removeSelectedImage();
 }
 
+// ---------- گفتگوی صوتی نوبتی: Nova-3 فارسی برای ورودی، صدای نصب‌شدهٔ دستگاه برای خروجی ----------
+var voiceRecorder = null;
+var voiceStream = null;
+var voiceChunks = [];
+var voiceBusy = false;
+var speechVoices = [];
+var voicePrefKey = "aaicl_voice_choice";
+
+function refreshVoiceChoices() {
+  if (!window.speechSynthesis) { $("voice-choice").innerHTML = '<option value="">در این مرورگر پشتیبانی نمی‌شود</option>'; return; }
+  speechVoices = window.speechSynthesis.getVoices() || [];
+  var select = $("voice-choice");
+  var previous = "";
+  try { previous = localStorage.getItem(voicePrefKey) || ""; } catch (e) {}
+  select.innerHTML = "";
+  if (!speechVoices.length) { select.innerHTML = '<option value="">صدای نصب‌شده پیدا نشد</option>'; return; }
+  speechVoices.forEach(function (voice, index) {
+    var option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = voice.name + " — " + voice.lang + (voice.default ? " (پیش‌فرض)" : "");
+    select.appendChild(option);
+  });
+  var match = speechVoices.findIndex(function (voice) { return voice.name + "|" + voice.lang === previous; });
+  if (match < 0) match = speechVoices.findIndex(function (voice) { return /^fa([_-]|$)/i.test(voice.lang); });
+  if (match < 0) match = speechVoices.findIndex(function (voice) { return voice.default; });
+  select.value = String(Math.max(0, match));
+  select.onchange = function () {
+    var voice = speechVoices[Number(select.value)];
+    try { if (voice) localStorage.setItem(voicePrefKey, voice.name + "|" + voice.lang); } catch (e) {}
+  };
+  var hasFa = speechVoices.some(function (voice) { return /^fa([_-]|$)/i.test(voice.lang); });
+  $("voice-status").textContent = hasFa
+    ? "صدای فارسی پیدا شد. صدای خروجی از voice انتخابی مرورگر/سیستم استفاده می‌کند."
+    : "صدای فارسی روی این دستگاه پیدا نشد؛ برای خروجی فارسی یک voice فارسی از تنظیمات سیستم نصب کنید. میکروفون از Whisper چندزبانه استفاده می‌کند.";
+}
+if (window.speechSynthesis) {
+  refreshVoiceChoices();
+  window.speechSynthesis.onvoiceschanged = refreshVoiceChoices;
+}
+
+function speakReply(text) {
+  if (!$("voice-auto-speak").checked || !window.speechSynthesis || !text) return;
+  window.speechSynthesis.cancel();
+  var utterance = new SpeechSynthesisUtterance(String(text).slice(0, 5000));
+  var selected = speechVoices[Number($("voice-choice").value)];
+  utterance.lang = selected ? selected.lang : "fa-IR";
+  if (selected) utterance.voice = selected;
+  window.speechSynthesis.speak(utterance);
+}
+
+function testSelectedVoice() {
+  if (!window.speechSynthesis) { $("voice-status").textContent = "مرورگر این قابلیت را ندارد."; return; }
+  window.speechSynthesis.cancel();
+  var utterance = new SpeechSynthesisUtterance("سلام، صدای انتخاب‌شده برای پاسخ‌های دستیار همین است.");
+  var selected = speechVoices[Number($("voice-choice").value)];
+  utterance.lang = selected ? selected.lang : "fa-IR";
+  if (selected) utterance.voice = selected;
+  window.speechSynthesis.speak(utterance);
+}
+
+async function toggleVoiceRecording() {
+  if (voiceBusy) return;
+  var button = $("voice-record-btn");
+  if (voiceRecorder && voiceRecorder.state === "recording") {
+    button.textContent = "در حال آماده‌سازی...";
+    button.disabled = true;
+    voiceRecorder.stop();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    $("voice-status").textContent = "ضبط صدا در این مرورگر پشتیبانی نمی‌شود؛ از HTTPS و مرورگر به‌روز استفاده کنید."; return;
+  }
+  try {
+    voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceChunks = [];
+    var options = {};
+    if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) options.mimeType = "audio/webm;codecs=opus";
+    voiceRecorder = new MediaRecorder(voiceStream, options);
+    voiceRecorder.ondataavailable = function (event) { if (event.data && event.data.size) voiceChunks.push(event.data); };
+    voiceRecorder.onerror = function () { stopVoiceTracks(); voiceBusy = false; button.disabled = false; button.textContent = "🎙 صحبت کن"; $("voice-status").textContent = "ضبط صدا خطا داد."; };
+    voiceRecorder.onstop = function () {
+      var blob = new Blob(voiceChunks, { type: voiceRecorder.mimeType || "audio/webm" });
+      stopVoiceTracks();
+      transcribeVoice(blob);
+    };
+    voiceRecorder.start();
+    button.textContent = "⏹ پایان صحبت";
+    $("voice-status").textContent = "گوش می‌دهم… پس از پایان، روی دکمه بزنید تا گفتار به متن تبدیل و برای پاسخ ارسال شود.";
+  } catch (error) {
+    stopVoiceTracks();
+    $("voice-status").textContent = "دسترسی به میکروفون داده نشد یا خطا رخ داد.";
+  }
+}
+
+function stopVoiceTracks() {
+  if (voiceStream) voiceStream.getTracks().forEach(function (track) { track.stop(); });
+  voiceStream = null;
+}
+
+async function transcribeVoice(blob) {
+  var button = $("voice-record-btn");
+  voiceBusy = true;
+  button.disabled = true;
+  button.textContent = "در حال تبدیل گفتار…";
+  try {
+    if (!blob || !blob.size) throw new Error("صدایی ضبط نشد.");
+    if (blob.size > 12 * 1024 * 1024) throw new Error("فایل از سقف ۱۲ MiB بیشتر شد.");
+    var form = new FormData();
+    form.append("audio", blob, "voice.webm");
+    var response = await fetch("/transcribe", { method: "POST", body: form });
+    var data = await response.json();
+    if (!response.ok) throw new Error(data.error || ("خطای " + response.status));
+    $("chat-in").value = data.transcript || "";
+    if (!$("chat-in").value.trim()) throw new Error("گفتاری تشخیص داده نشد.");
+    $("voice-status").textContent = "متوجه شدم: «" + $("chat-in").value + "» — در حال پاسخ…";
+    await sendChat();
+  } catch (error) {
+    $("voice-status").textContent = "❌ " + String(error.message || error);
+  } finally {
+    voiceBusy = false;
+    button.disabled = false;
+    button.textContent = "🎙 صحبت کن";
+  }
+}
+
 // ---------- ارسال پیام ----------
 async function sendChat() {
   var input = $("chat-in");
@@ -851,6 +1029,7 @@ async function sendText(text, imageAttachment) {
     if (hasImage) {
       assistantEntry.imageAnalysis = true;
     } else {
+      if (typeof j.image === "string") assistantEntry.generatedImage = j.image;
       assistantEntry.tools = j.tools || [];
       assistantEntry.mode = j.mode || mode;
       assistantEntry.thinking = j.thinking || "";
@@ -859,6 +1038,7 @@ async function sendText(text, imageAttachment) {
     chatLog.push(assistantEntry);
     saveHistory();
     renderMsgs();
+    if (!hasImage) speakReply(answer);
     return true;
   } catch (e) {
     pendingBubble.textContent = "❌ " + e.message;
