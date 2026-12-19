@@ -1,0 +1,1 @@
+{"stdout": "", "stderr": "Traceback (most recent call last):\n  File \"/home/runner/work/AAICL/AAICL/work/main.py\", line 11, in <module>\n    with open(notebook_path, 'r', encoding='utf-8') as f:\n         ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: 'video_notebook.ipynb'\n", "exit_code": 1}
