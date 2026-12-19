@@ -1026,10 +1026,11 @@ async function sendText(text, imageAttachment) {
       delete userEntry.imageSize;
     }
     var assistantEntry = { role: "assistant", content: answer };
+    if (typeof j.image === "string") assistantEntry.generatedImage = j.image;
     if (hasImage) {
       assistantEntry.imageAnalysis = true;
+      if (Array.isArray(j.tools)) assistantEntry.tools = j.tools;
     } else {
-      if (typeof j.image === "string") assistantEntry.generatedImage = j.image;
       assistantEntry.tools = j.tools || [];
       assistantEntry.mode = j.mode || mode;
       assistantEntry.thinking = j.thinking || "";

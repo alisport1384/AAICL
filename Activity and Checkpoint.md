@@ -63,3 +63,12 @@
 - کاربر دوباره درخواست deploy کرد. طبق قاعدهٔ وب‌جستجو، ابتدا مستندات رسمی Wrangler جستجو شد؛ مثال نقض deploy موقت هم بررسی شد و مشخص است preview موقت روی حساب جداست، نه انتشار روی Worker موجود.
 - checkpoint قبلی خوانده شد. `wrangler whoami` در تلاش مجدد این نوبت خروجی قابل‌تأیید نداد؛ احراز هویت قبلی Wrangler همچنان آخرین نتیجهٔ معتبر است: unauthenticated. به علت نبود احراز هویت معتبر، deploy انجام نشد.
 - پیوست credential به هیچ فرمان، درخواست یا deploy جدیدی داده نشد. لازم است کاربر OAuth تعاملی Cloudflare را از محیطی که Wrangler اجرا می‌شود تکمیل کند یا credential جدید را از مسیر امن و قابل‌اعتماد tooling وارد کند؛ در چت/فایل عمومی به اشتراک گذاشته نشود.
+
+## Checkpoint دوازدهم: دیپلوی پنل، رفع خطای Moondream 3.1 و نمایش تصویر ساخته‌شده
+- پنل زنده با نسخهٔ مخزن همگام‌سازی و دیپلوی شد (تب ساخت ویدیو حذف شد، تب‌های ARIA جدید و نام کوتاه تب‌ها فعال شدند، متن‌های توضیحی ثابت زیر چت حذف شدند).
+- خطای `مدل برای این تصویر پاسخی برنگرداند.` در `/analyze-image` ریشه‌یابی شد: مدل `@cf/moondream/moondream3.1-9B-A2B` در Workers AI خروجی را به‌صورت تودرتو (`result.result.answer` / `result.result.caption`) برمی‌گرداند. علاوه بر افزودن `stream: false` صریح، لایه داخلی `result.result` باز شد تا پاسخ به‌درستی خوانده شود.
+- قابلیت طراحی تصویر از روی عکس پیوست‌شده در چت به `/analyze-image` متصل شد (`Moondream caption` → `makeImagePrompt` → `FLUX.1 Schnell`).
+- در `flash-agent/src/panel.ts` خط `assistantEntry.generatedImage = j.image` از شاخه `else` خارج شد تا تصویر برگشتی از `/analyze-image` هم در حباب پاسخ چت نمایش داده شود و قابل دانلود باشد.
+- تست‌ها: `npm run typecheck` موفق، `npm run test:security` ۵ از ۵ موفق، `git diff --check` پاک.
+- آخرین نسخهٔ دیپلوی‌شده: `ce19efe7-30df-454f-93d4-2dabd9849d33` روی `https://flash-agent.alisport1384.workers.dev`.
+- مستندات `README.md` نیز با نام جدید تب‌ها، اندپوینت `POST /transcribe` و رفتار جدید `/analyze-image` به‌روزرسانی شد.

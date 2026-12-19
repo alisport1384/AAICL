@@ -1157,19 +1157,54 @@ export default {
       let result: any;
       try {
         result = await env.AI.run(VISION_MODEL, {
-          task: "query",
+          task: isImageGenerationRequest(question) ? "caption" : "query",
           image,
-          question,
-          reasoning: false,
+          ...(isImageGenerationRequest(question)
+            ? { caption_length: "long" }
+            : { question, reasoning: false }),
           max_tokens: 512,
           temperature: 0.2,
+          stream: false,
         } as any) as any;
       } catch {
         return respond({ error: "تحلیل تصویر با Workers AI ناموفق بود؛ دوباره تلاش کنید." }, 502);
       }
 
-      const answer = typeof result?.answer === "string" ? result.answer.trim() : "";
+      const inner = result?.result && typeof result.result === "object" ? result.result : result;
+      const rawAnswer =
+        typeof inner?.answer === "string" ? inner.answer
+          : typeof inner?.caption === "string" ? inner.caption
+            : typeof result?.answer === "string" ? result.answer
+              : typeof result?.caption === "string" ? result.caption
+                : typeof result?.response === "string" ? result.response
+                  : "";
+      const answer = rawAnswer.trim();
       if (!answer) return respond({ error: "مدل برای این تصویر پاسخی برنگرداند." }, 502);
+
+      if (isImageGenerationRequest(question)) {
+        try {
+          const prompt = await makeImagePrompt(
+            env,
+            `Reference image description: ${answer}\nUser request: ${question}`
+          );
+          const generated = await env.AI.run(IMAGE_GENERATION_MODEL, { prompt, steps: 4 } as any) as any;
+          const generatedImage = typeof generated?.image === "string" ? generated.image : "";
+          const valid = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+          if (!generatedImage || generatedImage.length > MAX_GENERATED_IMAGE_CHARS || !valid.test(generatedImage)) {
+            throw new Error("خروجی تصویر معتبر نبود.");
+          }
+          return respond({
+            answer: "تصویر جدید بر اساس عکس ارسالی و درخواست شما ساخته شد.",
+            image: `data:image/jpeg;base64,${generatedImage}`,
+            tools: ["analyze_image", "generate_image"],
+            model: IMAGE_GENERATION_MODEL,
+            visionModel: VISION_MODEL,
+          });
+        } catch (e: any) {
+          return respond({ error: `ساخت تصویر از روی عکس انجام نشد: ${String(e?.message ?? e)}` }, 502);
+        }
+      }
+
       return respond({ answer, model: VISION_MODEL });
     }
 
