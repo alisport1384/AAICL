@@ -1,0 +1,1 @@
+{"stdout": "", "stderr": "Traceback (most recent call last):\n  File \"/home/runner/work/AAICL/AAICL/work/main.py\", line 2, in <module>\n    import cv2\nModuleNotFoundError: No module named 'cv2'\n", "exit_code": 1}
