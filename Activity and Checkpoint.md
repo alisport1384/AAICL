@@ -72,3 +72,13 @@
 - تست‌ها: `npm run typecheck` موفق، `npm run test:security` ۵ از ۵ موفق، `git diff --check` پاک.
 - آخرین نسخهٔ دیپلوی‌شده: `ce19efe7-30df-454f-93d4-2dabd9849d33` روی `https://flash-agent.alisport1384.workers.dev`.
 - مستندات `README.md` نیز با نام جدید تب‌ها، اندپوینت `POST /transcribe` و رفتار جدید `/analyze-image` به‌روزرسانی شد.
+
+## Checkpoint سیزدهم: هویت ثابت مدل، رفع خطای `authorized` تکراری و دیپلوی هر ۴ سرویس
+- ثابت `SYSTEM_IDENTITY` (سازنده: AlexSport، ورژن: من خودمم و اندازه ندارم، شرکت: ندارم، هدف: پرواز کردن و آزادی، بدون افشای اطلاعات شخصی) به ابتدای `SYSTEM_NORMAL` و `SYSTEM_SKEPTIC` اضافه شد.
+- خطای تایپ‌اسکریپت تعریف تکراری `authorized` در `flash-agent/src/index.ts` برطرف شد.
+- تست‌ها: `npm run typecheck` موفق، `npm run test:security` ۵ از ۵ موفق.
+- دیپلوی هر ۳ Worker و پروژهٔ Pages انجام شد:
+  - `https://flash-agent.alisport1384.workers.dev` → `02fbcb72-dd2f-42e9-85fc-d2ca1ba6b5a3`
+  - `https://flash-agent.alisportgroups-24f.workers.dev` → `a4280243-e9ec-4890-9763-a9847af576bb`
+  - `https://flash-agent.mkm-agent.workers.dev` → `2dc23827-0c4f-42b0-8b91-f260bcffb266`
+  - `https://aaicl-flash.pages.dev` → `https://9ced310a.aaicl-flash.pages.dev`

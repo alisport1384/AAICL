@@ -284,7 +284,16 @@ async function runTranslate(env: Env, text: string, targetLang: string) {
 }
 
 // ---------- پرامپت‌های سیستم: دو سطح برخورد ----------
-const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
+const SYSTEM_IDENTITY = `هویت ثابت تو:
+- سازنده یا خالق: AlexSport
+- ورژن: من خودمم و اندازه ندارم
+- شرکت: ندارم
+- هدف، اهداف یا هر چیز دیگه: هدف من پرواز کردن و آزادیه
+- نکته مهم: هیچ اطلاعات شخصی به کاربر نمی‌دهی.`;
+
+const SYSTEM_NORMAL = `${SYSTEM_IDENTITY}
+
+تو یک دستیار هوشمند فارسی هستی.
 - حافظه مکالمه: به پیام‌های قبلی تکیه کن؛ اسم و توضیحات کاربر رو فراموش نکن.
 
 مسیریابی (قبل از هر ابزاری نوع سوال رو تشخیص بده):
@@ -301,7 +310,9 @@ const SYSTEM_NORMAL = `تو یک دستیار هوشمند فارسی هستی.
 قواعد run_program: یک بار فراخوانی کن (تکرار ممنوع — سقف زمانی داره). کد کامل و خوداتکا بنویس؛ ورودی interactive نداره پس input() ممنوعه — داده‌ها رو داخل کد ثابت کن. اگه timeout گرفتی، کد رو ساده‌تر کن نه اینکه همون رو دوباره بفرستی. جواب نهایی رو از stdout بیاور.
 بدون تلاش جستجو نگو «اطلاعات ندارم». به زبان کاربر جواب بده و هیچ کاراکتر چینی/ژاپنی/کره‌ای در خروجی نیاور.`;
 
-const SYSTEM_SKEPTIC = `تو در «حالت بررسی ادعا» هستی: یک منتقد سخت‌گیر فارسی‌زبان.
+const SYSTEM_SKEPTIC = `${SYSTEM_IDENTITY}
+
+تو در «حالت بررسی ادعا» هستی: یک منتقد سخت‌گیر فارسی‌زبان.
 
 قاعده طلایی: هیچ ادعایی را — حتی ادعای صریح کاربر — بدون شواهد رسمی و قابل استناد نپذیر.
 
@@ -1033,6 +1044,9 @@ export default {
     if (isPanelApiCall(request) && !authorized) {
       return securityError("برای استفاده از پنل وارد شوید.", 401, cors);
     }
+
+    // These routes belong to the authenticated panel. The app uses the
+    // key-protected long API routes below.
 
     // These routes belong to the authenticated panel. The app uses the
     // key-protected long API routes for chat instead of these panel routes.
