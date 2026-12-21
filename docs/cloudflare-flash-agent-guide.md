@@ -119,7 +119,7 @@ npx wrangler deploy
 | POST | `/debug-code` | `{code}` | تست مستقیم محاسبه‌گر ریاضی |
 | POST | `/debug-exec` | `{language, code}` | تست مستقیم اجرای خارجی برنامه |
 
-**احراز هویت:** اندپوینت‌های عملیاتی بالا (`/chat`، `/ingest`، `/translate`، `/analyze-image`، `/generate-image`، `/connection-status`، `/debug-*` و `API_PATH`) علاوه بر نشست پنل، با کلید API هم پذیرفته می‌شوند — هدر `X-API-Key: <کلید>` یا `Authorization: Bearer <کلید>` و هر کدام از secret های `APP_API_KEY`، `APP_API_KEY_PRIMARY`، `APP_API_KEY_SECONDARY`. بدون نشست یا کلید معتبر: `401`. صفحه `/panel` و ورود/خروج فقط با نشست پنل کار می‌کنند.
+**احراز هویت:** اندپوینت‌های عملیاتی بالا (`/chat`، `/ingest`، `/translate`، `/analyze-image`، `/generate-image`، `/connection-status`، `/debug-*` و `API_PATH`) علاوه بر نشست پنل، با کلید API هم پذیرفته می‌شوند — هدر `X-API-Key: <کلید>` یا `Authorization: Bearer <کلید>` و هر کدام از secret های `APP_API_KEY`، `APP_API_KEY_PRIMARY`، `APP_API_KEY_SECONDARY` یا `FMODEL_API_KEY`. کلید `FMODEL_API_KEY` برای اپ Fmodel و جدا از کلیدهای قبلی است. بدون نشست یا کلید معتبر: `401`. صفحه `/panel` و ورود/خروج فقط با نشست پنل کار می‌کنند.
 
 **نمونه `/chat` با تاریخچه:**
 ```bash
@@ -287,7 +287,7 @@ web_search
 - secret `PANEL_PASSWORD` برای ورود به پنل استفاده می‌شود. `/panel` و عملیات مربوط به پنل بدون session امضاشده پاسخ `401` می‌دهند.
 - `/chat` مسیر پنل است و با نشست پنل یا کلید API پذیرفته می‌شود؛ کلاینت‌های API می‌توانند از همان `/chat` یا `API_PATH` (تعریف‌شده در `src/config.ts`) استفاده کنند.
 - `API_PATH` یک endpoint طولانی برای چت است. کلید API با هدر `Authorization: Bearer <کلید>` یا `X-API-Key: <کلید>` ارسال می‌شود و روی **تمام اندپوینت‌های عملیاتی** معتبر است: `/chat`، `/ingest`، `/translate`، `/analyze-image`، `/generate-image`، `/connection-status`، `/debug-rag`، `/debug-search`، `/debug-code`، `/debug-exec` و `API_PATH`.
-- سه secret از خانواده کلید API پشتیبانی می‌شود و **هر کدام به‌تنهایی** معتبر است: `APP_API_KEY`، `APP_API_KEY_PRIMARY`، `APP_API_KEY_SECONDARY`. تب «دریافت API» در پنل، همهٔ کلیدهای تعریف‌شده را همراه نمونه `curl` نشان می‌دهد.
+- کلیدهای عمومی API `APP_API_KEY`، `APP_API_KEY_PRIMARY` و `APP_API_KEY_SECONDARY` جداگانه پشتیبانی می‌شوند. `FMODEL_API_KEY` کلید مستقل کلاینت Fmodel است و عمداً در پنل نمایش داده نمی‌شود. تب «دریافت API» فقط کلیدهای عمومی قبلی را نشان می‌دهد.
 - `/analyze-image` و `/generate-image` برای مرورگر به هدر `Origin` همان مبدأ محدودند؛ درخواستی که کلید API معتبر دارد از این محدودیت مستثنی است (کلاینت خارجی نیازی به `Origin` ندارد).
 - بدون نشست یا کلید معتبر، پاسخ `401` است. مقادیر `PANEL_PASSWORD` و کلیدهای API در code، مستندات و repository ثبت نمی‌شوند و فقط به‌صورت secret نگهداری می‌شوند.
 - توکن حساب Cloudflare هرگز در کلاینت یا repository قرار نمی‌گیرد.

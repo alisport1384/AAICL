@@ -87,7 +87,7 @@ npm run test:security
 | GET | `/connection-status` | — | وضعیت اتصال سرویس‌ها |
 | GET | `/panel` | — | پنل تست وب (نیازمند ورود با `PANEL_PASSWORD`) |
 
-**احراز هویت اندپوینت‌ها:** هر درخواست به اندپوینت‌های عملیاتی بالا می‌تواند به‌جای نشست پنل، با هدر `X-API-Key: <کلید>` یا `Authorization: Bearer <کلید>` و یکی از secret های `APP_API_KEY` / `APP_API_KEY_PRIMARY` / `APP_API_KEY_SECONDARY` ارسال شود. جزئیات کامل در [راهنما — بخش امنیت پنل و دسترسی API](./docs/cloudflare-flash-agent-guide.md).
+**احراز هویت اندپوینت‌ها:** هر درخواست به اندپوینت‌های عملیاتی بالا می‌تواند به‌جای نشست پنل، با هدر `X-API-Key: <کلید>` یا `Authorization: Bearer <کلید>` و یکی از secret های `APP_API_KEY` / `APP_API_KEY_PRIMARY` / `APP_API_KEY_SECONDARY` ارسال شود. `FMODEL_API_KEY` یک secret جدا برای کلاینت Fmodel است و کلیدهای قبلی را جایگزین نمی‌کند. جزئیات کامل در [راهنما — بخش امنیت پنل و دسترسی API](./docs/cloudflare-flash-agent-guide.md).
 
 ## سهمیه رایگان
 

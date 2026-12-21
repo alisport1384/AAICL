@@ -10,6 +10,7 @@ export interface SecurityEnv {
   APP_API_KEY?: string;
   APP_API_KEY_PRIMARY?: string;
   APP_API_KEY_SECONDARY?: string;
+  FMODEL_API_KEY?: string;
 }
 
 function base64Url(buffer: ArrayBuffer): string {
@@ -107,7 +108,7 @@ export function apiKeyForPath(path: string, env: SecurityEnv): string | null {
 }
 
 export function hasApiKey(request: Request, env: SecurityEnv): boolean {
-  const candidates = [env.APP_API_KEY, env.APP_API_KEY_PRIMARY, env.APP_API_KEY_SECONDARY].filter(
+  const candidates = [env.APP_API_KEY, env.APP_API_KEY_PRIMARY, env.APP_API_KEY_SECONDARY, env.FMODEL_API_KEY].filter(
     (value): value is string => Boolean(value),
   );
   if (candidates.length === 0) return false;

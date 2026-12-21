@@ -92,6 +92,7 @@ test("API key authorizes every path while the long path stays key-only", () => {
   assert.equal(hasValidApiKey(keyRequest, "/translate", env), false);
   assert.equal(hasValidApiKey(keyRequest, API_PATH, env), true);
   assert.equal(hasApiKey(keyRequest, { APP_API_KEY_PRIMARY: "test-api-key" }), true);
+  assert.equal(hasApiKey(keyRequest, { FMODEL_API_KEY: "test-api-key" }), true);
   assert.equal(
     hasValidApiKey(keyRequest, API_PATH, { APP_API_KEY_SECONDARY: "test-api-key" }),
     true,
