@@ -1,0 +1,1 @@
+{"stdout": "total 12\ndrwxr-xr-x 2 runner runner 4096 Dec 29 18:18 .\ndrwxr-xr-x 3 runner runner 4096 Dec 29 18:18 ..\n-rw-r--r-- 1 runner runner    0 Dec 29 18:18 err.txt\n-rw-r--r-- 1 runner runner   12 Dec 29 18:18 main.sh\n-rw-r--r-- 1 runner runner    0 Dec 29 18:18 out.txt\n", "stderr": "", "exit_code": 0}
