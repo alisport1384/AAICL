@@ -1,1 +1,0 @@
-{"stdout": "", "stderr": "Traceback (most recent call last):\n  File \"/home/runner/work/AAICL/AAICL/work/main.py\", line 4, in <module>\n    from docx2pdf import convert\nModuleNotFoundError: No module named 'docx2pdf'\n", "exit_code": 1}
