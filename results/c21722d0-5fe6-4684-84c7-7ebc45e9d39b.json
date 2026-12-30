@@ -1,0 +1,1 @@
+{"stdout": "{\n  \"tool\": \"docx_read\",\n  \"args\": {\n    \"file\": \"final.docx\"\n  }\n}\n", "stderr": "", "exit_code": 0}
