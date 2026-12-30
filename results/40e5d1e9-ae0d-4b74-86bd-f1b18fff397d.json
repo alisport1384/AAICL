@@ -1,1 +1,0 @@
-{"stdout": "", "stderr": "Traceback (most recent call last):\n  File \"/home/runner/work/AAICL/AAICL/work/main.py\", line 4, in <module>\n    from docx import Document\nModuleNotFoundError: No module named 'docx'\n", "exit_code": 1}
